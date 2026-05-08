@@ -99,7 +99,11 @@ return {
 					vim.lsp.buf.format({
 						async = true,
 						filter = function(client)
-							-- Prefer null-ls for formatting
+							-- Use biome for TS/JS, null-ls for others
+							local ft = vim.bo.filetype
+							if ft == "typescript" or ft == "typescriptreact" or ft == "javascript" or ft == "javascriptreact" then
+								return client.name == "biome"
+							end
 							return client.name == "null-ls"
 						end,
 					})
@@ -138,7 +142,7 @@ return {
 						"cssls", -- CSS
 						"html", -- HTML
 						"jsonls", -- JSON
-						"eslint", -- ESLint
+						"biome", -- Biome (linter + formatter for TS/JS)
 					},
 					automatic_installation = true,
 					handlers = {
@@ -233,16 +237,11 @@ return {
 							})
 						end,
 
-						-- Custom handler for ESLint
-						["eslint"] = function()
-							require("lspconfig").eslint.setup({
+						-- Custom handler for Biome (linter + formatter for TS/JS)
+						["biome"] = function()
+							require("lspconfig").biome.setup({
 								capabilities = capabilities,
 								on_attach = on_attach,
-								settings = {
-									experimental = {
-										useFlatConfig = true, -- Use eslint.config.js (flat config)
-									},
-								},
 							})
 						end,
 
@@ -265,6 +264,32 @@ return {
 					local client = vim.lsp.get_client_by_id(args.data.client_id)
 					if client and client.name == "denols" then
 						vim.lsp.stop_client(client.id)
+					end
+				end,
+			})
+
+			-- Auto-format on save using Biome for TS/JS files
+			vim.api.nvim_create_autocmd("LspAttach", {
+				callback = function(args)
+					local client = vim.lsp.get_client_by_id(args.data.client_id)
+					if client and client.name == "biome" then
+						local bufnr = args.buf
+						local augroup = vim.api.nvim_create_augroup("BiomeFormatting", { clear = false })
+						vim.api.nvim_clear_autocmds({ group = augroup, buffer = bufnr })
+						vim.api.nvim_create_autocmd("BufWritePre", {
+							group = augroup,
+							buffer = bufnr,
+							callback = function()
+								pcall(function()
+									vim.lsp.buf.format({
+										bufnr = bufnr,
+										filter = function(formatting_client)
+											return formatting_client.name == "biome"
+										end,
+									})
+								end)
+							end,
+						})
 					end
 				end,
 			})
@@ -370,7 +395,11 @@ return {
 				vim.lsp.buf.format({
 					async = true,
 					filter = function(client)
-						-- Prefer null-ls for formatting
+						-- Use biome for TS/JS, null-ls for others
+						local ft = vim.bo.filetype
+						if ft == "typescript" or ft == "typescriptreact" or ft == "javascript" or ft == "javascriptreact" then
+							return client.name == "biome"
+						end
 						return client.name == "null-ls"
 					end,
 				})
@@ -479,13 +508,9 @@ return {
 
 			null_ls.setup({
 				sources = {
-					-- Prettier for formatting
+					-- Prettier for formatting (TS/JS handled by Biome)
 					null_ls.builtins.formatting.prettierd.with({
 						filetypes = {
-							"javascript",
-							"javascriptreact",
-							"typescript",
-							"typescriptreact",
 							"vue",
 							"css",
 							"scss",
@@ -516,7 +541,11 @@ return {
 									vim.lsp.buf.format({
 										bufnr = bufnr,
 										filter = function(formatting_client)
-											-- Only use null-ls for formatting
+											-- Use biome for TS/JS, null-ls for others
+											local ft = vim.bo[bufnr].filetype
+											if ft == "typescript" or ft == "typescriptreact" or ft == "javascript" or ft == "javascriptreact" then
+												return formatting_client.name == "biome"
+											end
 											return formatting_client.name == "null-ls"
 										end,
 									})

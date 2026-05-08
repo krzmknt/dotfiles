@@ -95,7 +95,7 @@ local options = {
 	-----------------------------
 	number = true, -- Show line numbers.
 	numberwidth = 1, -- Minimum width (auto-expands as needed).
-	relativenumber = true, -- Show relative line numbers.
+	relativenumber = false, -- Show relative line numbers.
 	statuscolumn = "%s%=%{v:relnum?v:relnum:v:lnum} ", -- Show signs (left) and right-align line numbers.
 
 	-----------------------------

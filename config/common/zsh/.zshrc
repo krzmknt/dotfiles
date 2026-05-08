@@ -76,11 +76,6 @@ alias v="nvim"
 # Functions
 # ---------------------------
 
-# cd with auto ls
-cd() {
-  builtin cd "$@" && l
-}
-
 # tmux session management
 tm() {
   if [[ -n "$1" ]]; then
