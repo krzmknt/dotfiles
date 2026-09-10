@@ -265,6 +265,12 @@ def _top_contributing_dirs(dirs, home):
 
     Amendment A4(a) と同じ理由でホームディレクトリ自身は除外する
     (du が必ず出す親合計であり、報告しても情報がない)。
+
+    depth-3 drill-down により dirs には深い子孫まで含まれるため、
+    大きい方から選ぶだけだと親 (Parallels) とその子孫
+    (Parallels/Windows 11.pvm) が同じバイト数を二重に数えて別枠を占有して
+    しまう。dir findings と同じ _is_descendant_of_any による祖先抑制を
+    適用し、既に選んだディレクトリの子孫は候補から除く。
     """
     home_rstripped = home.rstrip("/")
     home_prefix = home_rstripped + os.path.sep
@@ -273,7 +279,18 @@ def _top_contributing_dirs(dirs, home):
         if d["path"].rstrip("/") != home_rstripped and d["path"].startswith(home_prefix)
     ]
     candidates = sorted(candidates, key=lambda d: d["bytes"], reverse=True)
-    return candidates[:VOLUME_EVIDENCE_MAX]
+
+    picked = []  # type: List[Dict[str, Any]]
+    picked_paths = []  # type: List[str]
+    for d in candidates:
+        if len(picked) >= VOLUME_EVIDENCE_MAX:
+            break
+        path_rstripped = d["path"].rstrip("/")
+        if _is_descendant_of_any(path_rstripped, picked_paths):
+            continue
+        picked.append(d)
+        picked_paths.append(path_rstripped)
+    return picked
 
 
 def _format_volume_evidence(vol, dirs, home):
@@ -450,7 +467,11 @@ def _analyze_reclaimable(data, findings, home):
             Finding(
                 severity=severity,
                 title="%s が %.1f GB を占有しています" % (abs_path, size_gb),
-                evidence="%.1f GB (%s)" % (size_gb, abs_path),
+                # evidence: the size is already in the title, so restating it
+                # here ("6.1 GB (/path)") would tell the user nothing new.
+                # What they actually need -- what created this directory --
+                # is the catalog's cause text, so surface it here.
+                evidence=entry["cause"],
                 why=entry["cause"],
                 action_cmd=_build_reclaimable_cmd(entry, abs_path),
                 action_expect=expect,

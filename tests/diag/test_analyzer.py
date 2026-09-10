@@ -381,6 +381,24 @@ class TestAnalyzeReclaimable(unittest.TestCase):
         self.assertEqual(matches[0].severity, "warning")
         self.assertIn("rm -rf", matches[0].action_cmd)
 
+    def test_evidence_carries_cause_not_a_restated_size(self):
+        # The title already states the size ("... が 6.1 GB を占有しています").
+        # Repeating "6.1 GB (/path)" as evidence tells the user nothing new;
+        # evidence must instead carry what created the directory.
+        data = empty_data()
+        home = "/Users/test"
+        ios_ds = home + "/Library/Developer/Xcode/iOS DeviceSupport"
+        data["storage"]["dirs"] = [
+            {"path": ios_ds, "bytes": int(6.1 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if ios_ds in f.title]
+        self.assertEqual(len(matches), 1)
+        evidence = matches[0].evidence
+        self.assertIn("実機", evidence)
+        self.assertIn("Xcode", evidence)
+        self.assertNotEqual(evidence, "6.1 GB (%s)" % ios_ds)
+
 
 class TestVolumeFindingBreakdown(unittest.TestCase):
     def test_evidence_includes_top_contributing_dirs_not_just_percent(self):
@@ -408,6 +426,36 @@ class TestVolumeFindingBreakdown(unittest.TestCase):
         self.assertIn("Developer", evidence)
         self.assertIn("25.0", evidence)
         self.assertNotIn(home, evidence.splitlines()[0])
+
+    def test_breakdown_suppresses_descendant_when_ancestor_present(self):
+        # depth-3 drill-down means dirs can contain both a parent and its
+        # descendant with (near-)identical byte counts, e.g. Parallels and
+        # Parallels/Windows 11.pvm. Counting both wastes a breakdown slot on
+        # the same bytes twice.
+        data = empty_data()
+        home = "/Users/test"
+        data["storage"]["volumes"] = [
+            {"filesystem": "/dev/disk3s5", "total_bytes": 500 * 1024 ** 3,
+             "used_bytes": 460 * 1024 ** 3, "available_bytes": 40 * 1024 ** 3,
+             "capacity_percent": 92, "mounted_on": "/System/Volumes/Data"}
+        ]
+        data["storage"]["dirs"] = [
+            {"path": home, "bytes": 300 * 1024 ** 3},
+            {"path": home + "/Library", "bytes": int(90.4 * 1024 ** 3)},
+            {"path": home + "/Parallels", "bytes": int(53.7 * 1024 ** 3)},
+            {"path": home + "/Parallels/Windows 11.pvm", "bytes": int(53.7 * 1024 ** 3)},
+            {"path": home + "/Parallels/Windows 11.pvm/Win10.hdd", "bytes": int(49.5 * 1024 ** 3)},
+            {"path": home + "/ghq", "bytes": int(30.1 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        vol_findings = [f for f in findings if "System/Volumes/Data" in f.title]
+        self.assertEqual(len(vol_findings), 1)
+        evidence = vol_findings[0].evidence
+        self.assertIn("Parallels", evidence)
+        self.assertNotIn("Windows 11.pvm", evidence)
+        self.assertNotIn("Win10.hdd", evidence)
+        # the slot freed up by suppressing the descendants is used by ghq
+        self.assertIn("ghq", evidence)
 
 
 class TestAnalyzeThermal(unittest.TestCase):
