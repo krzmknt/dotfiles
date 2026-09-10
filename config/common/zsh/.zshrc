@@ -11,7 +11,6 @@ export PATH="$HOME/ghq/github.com/krzmknt/dotfiles/bin:$PATH"
 # API Keys
 [[ -f ~/keys/openai ]] && source ~/keys/openai
 [[ -f ~/keys/anthropic ]] && source ~/keys/anthropic
-[[ -f ~/keys/github ]] && source ~/keys/github
 
 # ===========================
 # Prompt
@@ -258,3 +257,6 @@ case ":$PATH:" in
   *) export PATH="$PNPM_HOME:$PATH" ;;
 esac
 # pnpm end
+
+# Vite+ bin (https://viteplus.dev)
+. "$HOME/.vite-plus/env"

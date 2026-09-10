@@ -42,10 +42,10 @@ config.default_cursor_style = "SteadyBar"
 -----------------------------
 config.adjust_window_size_when_changing_font_size = false
 config.window_padding = {
-	left = 10,
-	right = 10,
-	top = 10,
-	bottom = 10,
+	left = 5,
+	right = 5,
+	top = 5,
+	bottom = 5,
 }
 config.window_decorations = "RESIZE"
 

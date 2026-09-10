@@ -30,6 +30,26 @@ local function configureAutocommands()
 		end,
 	})
 
+	-- Check for external file changes so that 'autoread' can reload the buffer.
+	-- Without this, Neovim only notices on certain commands and asks
+	-- "WARNING: The file has been changed since reading it!!!" on save.
+	autocmd({ "FocusGained", "BufEnter", "CursorHold", "CursorHoldI", "TermClose", "TermLeave" }, {
+		pattern = { "*" },
+		callback = function()
+			if vim.fn.mode() ~= "c" and vim.bo.buftype == "" then
+				vim.cmd("checktime")
+			end
+		end,
+	})
+
+	-- Notify when a buffer was reloaded from disk
+	autocmd("FileChangedShellPost", {
+		pattern = { "*" },
+		callback = function()
+			vim.notify("File changed on disk. Buffer reloaded.", vim.log.levels.WARN)
+		end,
+	})
+
 	-- Set file type specific options
 	autocmd("FileType", {
 		pattern = { "java" },

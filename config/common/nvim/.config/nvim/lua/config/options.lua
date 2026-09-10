@@ -130,6 +130,11 @@ local options = {
 	writebackup = false, -- Disable backup files.
 
 	-----------------------------
+	-- File change detection
+	-----------------------------
+	autoread = true, -- Reload the file when it is changed outside of Neovim and not modified in the buffer.
+
+	-----------------------------
 	-- Encoding and File format
 	-----------------------------
 	encoding = "utf-8", -- String-encoding used internally and for RPC communication.
