@@ -1,7 +1,7 @@
 #!/bin/bash
 # bin/ 直下の実行可能ファイルを ~/.local/bin へ symlink する
 
-set -e
+set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN_SRC="$DOTFILES_DIR/bin"

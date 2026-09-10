@@ -1,4 +1,5 @@
 import os
+import shlex
 import unittest
 
 from diag.analyzer import analyze
@@ -212,6 +213,55 @@ class TestAnalyzeStorage(unittest.TestCase):
         findings = analyze(data, home="/Users/test")
         self.assertEqual(len(findings), 2)
 
+    def test_dir_with_space_is_shell_quoted(self):
+        data = empty_data()
+        data["storage"]["dirs"] = [
+            {"path": "/Users/test/My Docs", "bytes": 20 * 1024 ** 3},
+        ]
+        findings = analyze(data, home="/Users/test")
+        self.assertEqual(len(findings), 1)
+        quoted = shlex.quote("/Users/test/My Docs")
+        self.assertIn(quoted + "/*", findings[0].action_cmd)
+
+    def test_dir_with_shell_metacharacters_is_fully_quoted(self):
+        data = empty_data()
+        malicious = "/Users/test/My Stuff; rm -rf ~"
+        data["storage"]["dirs"] = [
+            {"path": malicious, "bytes": 20 * 1024 ** 3},
+        ]
+        findings = analyze(data, home="/Users/test")
+        self.assertEqual(len(findings), 1)
+        cmd = findings[0].action_cmd
+        # The whole dangerous path must be enclosed in single quotes so the
+        # shell treats it as one literal argument, not a command separator.
+        self.assertIn(shlex.quote(malicious) + "/*", cmd)
+        self.assertNotIn("Stuff; rm -rf ~/*", cmd)
+
+    def test_root_volume_uses_depth_limited_du_not_glob(self):
+        data = empty_data()
+        data["storage"]["volumes"] = [
+            {"filesystem": "/dev/disk1", "total_bytes": 1000, "used_bytes": 950,
+             "available_bytes": 50, "capacity_percent": 95, "mounted_on": "/"}
+        ]
+        findings = analyze(data)
+        vol_findings = [f for f in findings if "du -sh" in f.action_cmd]
+        self.assertEqual(len(vol_findings), 1)
+        self.assertIn("du -sh -d 1 / 2>/dev/null", vol_findings[0].action_cmd)
+        self.assertNotIn("/*", vol_findings[0].action_cmd)
+
+    def test_volume_mount_with_space_is_shell_quoted(self):
+        data = empty_data()
+        data["storage"]["volumes"] = [
+            {"filesystem": "/dev/disk4s1", "total_bytes": 1000, "used_bytes": 950,
+             "available_bytes": 50, "capacity_percent": 95,
+             "mounted_on": "/Volumes/My Backup Drive"}
+        ]
+        findings = analyze(data)
+        vol_findings = [f for f in findings if "du -sh" in f.action_cmd]
+        self.assertEqual(len(vol_findings), 1)
+        quoted = shlex.quote("/Volumes/My Backup Drive")
+        self.assertIn(quoted + "/*", vol_findings[0].action_cmd)
+
 
 class TestAnalyzeThermal(unittest.TestCase):
     def test_throttling_is_critical(self):
@@ -255,6 +305,20 @@ class TestAnalyzeAgents(unittest.TestCase):
                           or "com.example.agent" in f.title
                           or "常駐サービス" in f.title]
         self.assertLessEqual(len(agent_findings), 5)
+
+    def test_agent_label_with_metacharacter_is_quoted_but_id_u_is_not(self):
+        data = empty_data()
+        data["agents"]["failing"] = [
+            {"pid": None, "status": 78, "label": "com.example.a b; rm -rf ~"}
+        ]
+        findings = analyze(data)
+        agent_findings = [f for f in findings if "launchctl" in f.action_cmd]
+        self.assertEqual(len(agent_findings), 1)
+        cmd = agent_findings[0].action_cmd
+        self.assertIn(shlex.quote("com.example.a b; rm -rf ~"), cmd)
+        # $(id -u) must remain unquoted so the shell evaluates it.
+        self.assertIn("$(id -u)", cmd)
+        self.assertNotIn("'$(id -u)'", cmd)
 
 
 class TestAnalyzeBudget(unittest.TestCase):

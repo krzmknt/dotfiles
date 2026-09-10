@@ -6,7 +6,8 @@
 """
 
 import os
-from typing import Any, Dict, List
+import shlex
+from typing import Any, Dict, List, Optional
 
 from .models import Finding, sort_findings
 
@@ -167,6 +168,22 @@ def _analyze_memory(data, findings):
         )
 
 
+def _du_command_for_mount(mounted_on):
+    # type: (str) -> str
+    """マウントポイントに対する du 提案コマンドを組み立てる。
+
+    ルートボリューム (/) は特別扱いする。`mounted_on.rstrip("/")` は "/" を
+    "" にしてしまい、`du -sh /*` (全ファイルシステム走査) を生成してしまう。
+    これは /System や全マウント済みシミュレータイメージまで舐めるため、
+    数分かかるうえ権限エラーで stderr が溢れる。ルートは深さ 1 に限定し、
+    権限エラーは捨てる。
+    """
+    if mounted_on == "/":
+        return "du -sh -d 1 / 2>/dev/null | sort -rh | head -20"
+    quoted = shlex.quote(mounted_on.rstrip("/"))
+    return "du -sh %s/* | sort -rh | head -20" % quoted
+
+
 def _analyze_storage(data, findings, home):
     # type: (Dict[str, Any], List[Finding], str) -> None
     storage = data["storage"]
@@ -191,7 +208,7 @@ def _analyze_storage(data, findings, home):
                     "空き容量が少ないと、仮想メモリの退避先やアプリの一時ファイルが"
                     "確保できず、動作が不安定になったり極端に遅くなります"
                 ),
-                action_cmd="du -sh %s/* | sort -rh | head -20" % vol["mounted_on"].rstrip("/"),
+                action_cmd=_du_command_for_mount(vol["mounted_on"]),
                 action_expect=(
                     "直下のディレクトリを容量順に表示します。"
                     "どこが容量を食っているか特定できます"
@@ -246,7 +263,7 @@ def _analyze_storage(data, findings, home):
                 title="%s が %.1f GB を占有しています" % (d["path"], d["bytes"] / GB),
                 evidence="%.1f GB" % (d["bytes"] / GB),
                 why="大容量ディレクトリは空き容量逼迫の主因になります",
-                action_cmd="du -sh %s/* | sort -rh | head -20" % d["path"],
+                action_cmd="du -sh %s/* | sort -rh | head -20" % shlex.quote(d["path"]),
                 action_expect=(
                     "このディレクトリの内訳を容量順に表示します。"
                     "削除してよいものを判断する材料になります"
@@ -314,7 +331,7 @@ def _analyze_agents(data, findings):
                     "記録しています。スリープ復帰時のものではなく、"
                     "現在も停止したままである可能性があります"
                 ),
-                action_cmd="launchctl print gui/$(id -u)/%s" % svc["label"],
+                action_cmd="launchctl print gui/$(id -u)/%s" % shlex.quote(svc["label"]),
                 action_expect=(
                     "このサービスの詳細な状態と最後の終了理由を表示します。"
                     "不要なら launchctl bootout で停止できます"
@@ -323,9 +340,11 @@ def _analyze_agents(data, findings):
         )
 
 
-def analyze(data, home=os.path.expanduser("~")):
-    # type: (Dict[str, Any], str) -> List[Finding]
+def analyze(data, home=None):
+    # type: (Dict[str, Any], Optional[str]) -> List[Finding]
     """収集データから所見を生成し、重大度順に返す。"""
+    if home is None:
+        home = os.path.expanduser("~")
     findings = []  # type: List[Finding]
     _analyze_budget(data, findings)
     _analyze_cpu(data, findings)
