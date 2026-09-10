@@ -1,0 +1,18 @@
+#!/bin/bash
+#
+# dotfiles-link - bin/ のコマンドを ~/.local/bin へ再リンクする
+#
+# install 全体を流さずコマンドだけ更新したいときに使う。
+#
+
+set -euo pipefail
+
+source_path="${BASH_SOURCE[0]}"
+while [ -L "$source_path" ]; do
+  link_dir="$(cd -P "$(dirname "$source_path")" && pwd)"
+  source_path="$(readlink "$source_path")"
+  [[ "$source_path" != /* ]] && source_path="$link_dir/$source_path"
+done
+DOTFILES_DIR="$(cd -P "$(dirname "$source_path")/.." && pwd)"
+
+source "$DOTFILES_DIR/install.d/60-bin.sh"

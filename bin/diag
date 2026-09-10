@@ -1,0 +1,28 @@
+#!/bin/bash
+#
+# diag - mac の性能劣化要因を診断してレポートを表示する
+#
+
+set -euo pipefail
+
+# シンボリックリンク経由で呼ばれても実体の場所を解決する
+source_path="${BASH_SOURCE[0]}"
+while [ -L "$source_path" ]; do
+  link_dir="$(cd -P "$(dirname "$source_path")" && pwd)"
+  source_path="$(readlink "$source_path")"
+  [[ "$source_path" != /* ]] && source_path="$link_dir/$source_path"
+done
+BIN_DIR="$(cd -P "$(dirname "$source_path")" && pwd)"
+
+# mise の python が有効でない環境でも動くよう、システム python にフォールバックする
+if command -v python3 >/dev/null 2>&1; then
+  PYTHON=python3
+elif [ -x /usr/bin/python3 ]; then
+  PYTHON=/usr/bin/python3
+else
+  echo "Error: python3 が見つかりません" >&2
+  exit 1
+fi
+
+exec env PYTHONPATH="$BIN_DIR/lib${PYTHONPATH:+:$PYTHONPATH}" \
+  "$PYTHON" -m diag "$@"

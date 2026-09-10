@@ -11,23 +11,24 @@ Shell-agnostic utility scripts.
 
 ## PATH Setup
 
-The `install` script automatically adds this directory to PATH.
+Commands are symlinked into `~/.local/bin` by `install.d/60-bin.sh`.
+The repository holds the real files; only symlinks are installed.
 
-To add manually:
+To re-link without running the full installer:
 
 ```bash
-# zsh
-export PATH=~/ghq/github.com/krzmknt/dotfiles/bin:$PATH
-
-# fish
-fish_add_path ~/ghq/github.com/krzmknt/dotfiles/bin
+dotfiles-link
 ```
+
+Ensure `~/.local/bin` is on your PATH.
 
 ## Commands
 
-| Command  | Description                     |
-| -------- | ------------------------------- |
-| `config` | Open dotfiles config and reload |
+| Command         | Description                          |
+| --------------- | ------------------------------------- |
+| `config`        | Open dotfiles config and reload      |
+| `diag`          | Diagnose mac performance degradation |
+| `dotfiles-link` | Re-link bin/ commands to ~/.local/bin |
 
 ## Examples
 
@@ -35,4 +36,10 @@ fish_add_path ~/ghq/github.com/krzmknt/dotfiles/bin
 config nvim      # Open nvim config
 config zsh       # Open zsh config
 config karabiner # Open karabiner config
+```
+
+```bash
+diag             # Run a full diagnosis and open the report
+diag --show      # Reopen the cached report without re-running
+diag --tty       # Print a summary to the terminal
 ```

@@ -38,28 +38,7 @@ link_configs() {
     done
   fi
 
-  # Add dotfiles/bin to PATH
-  setup_bin_path
-
   echo "Dotfiles linked."
-}
-
-setup_bin_path() {
-  local DOTFILES_BIN="$DOTFILES_DIR/bin"
-
-  # Add to .zshrc if not already present
-  if [[ -f ~/.zshrc ]] && ! grep -q "dotfiles/bin" ~/.zshrc 2>/dev/null; then
-    echo "" >> ~/.zshrc
-    echo "# dotfiles bin" >> ~/.zshrc
-    echo "export PATH=\"$DOTFILES_BIN:\$PATH\"" >> ~/.zshrc
-  fi
-
-  # Add to .bashrc if not already present
-  if [[ -f ~/.bashrc ]] && ! grep -q "dotfiles/bin" ~/.bashrc 2>/dev/null; then
-    echo "" >> ~/.bashrc
-    echo "# dotfiles bin" >> ~/.bashrc
-    echo "export PATH=\"$DOTFILES_BIN:\$PATH\"" >> ~/.bashrc
-  fi
 }
 
 link_configs
