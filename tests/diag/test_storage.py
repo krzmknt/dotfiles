@@ -65,10 +65,10 @@ class TestParseDu(unittest.TestCase):
         self.result = parse_du(load("du.txt"))
 
     def test_converts_kb_to_bytes(self):
-        self.assertEqual(self.result["dirs"][0]["bytes"], 12582912 * 1024)
+        self.assertEqual(self.result["dirs"][0]["bytes"], 19922944 * 1024)
 
     def test_extracts_path(self):
-        self.assertEqual(self.result["dirs"][0]["path"], "/Users/test/Library/Caches")
+        self.assertEqual(self.result["dirs"][0]["path"], "/Users/test")
 
     def test_sorts_descending_by_size(self):
         sizes = [d["bytes"] for d in self.result["dirs"]]
@@ -78,6 +78,15 @@ class TestParseDu(unittest.TestCase):
         result = parse_du("garbage line\n1024\t/tmp/x\n")
         self.assertEqual(len(result["dirs"]), 1)
         self.assertIsNone(result["error"])
+
+    def test_children_sort_below_parent_by_size(self):
+        paths = [d["path"] for d in self.result["dirs"]]
+        self.assertEqual(paths, [
+            "/Users/test",
+            "/Users/test/Library/Caches",
+            "/Users/test/Downloads",
+            "/Users/test/Documents",
+        ])
 
 
 if __name__ == "__main__":
