@@ -20,7 +20,6 @@ DIR_WARNING_BYTES = 10 * 1024 ** 3
 GB = float(1024 ** 3)
 RECLAIMABLE_MIN_BYTES = 1 * 1024 ** 3
 RECLAIMABLE_WARNING_BYTES = 5 * 1024 ** 3
-VOLUME_EVIDENCE_MIN = 3
 VOLUME_EVIDENCE_MAX = 5
 
 # reclaimable-space catalog: known locations where large size has a known,
@@ -281,7 +280,7 @@ def _format_volume_evidence(vol, dirs, home):
     # type: (Dict[str, Any], List[Dict[str, Any]], str) -> str
     """ボリュームの使用率所見の evidence を、内訳付きで組み立てる。
 
-    「92% です」だけでは何が容量を占有しているか分からないというユーザー"
+    「92% です」だけでは何が容量を占有しているか分からないというユーザー
     フィードバックを受け、収集済みの dirs から寄与の大きい順に数件を
     埋め込み、所見単体で原因の見当がつくようにする。
     """
@@ -290,10 +289,12 @@ def _format_volume_evidence(vol, dirs, home):
         % (vol["available_bytes"] / GB, vol["total_bytes"] / GB)
     ]
     top_dirs = _top_contributing_dirs(dirs, home)
-    if len(top_dirs) >= VOLUME_EVIDENCE_MIN:
-        lines.append("内訳 (上位):")
-        for d in top_dirs:
-            lines.append("  %s: %.1f GB" % (d["path"], d["bytes"] / GB))
+    if top_dirs:
+        breakdown = " / ".join(
+            "%s %.1f GB" % (os.path.basename(d["path"].rstrip("/")), d["bytes"] / GB)
+            for d in top_dirs
+        )
+        lines.append("主な内訳: %s" % breakdown)
     return "\n".join(lines)
 
 

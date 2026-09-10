@@ -3,7 +3,13 @@ import unittest
 from unittest.mock import patch
 
 from diag.budget import Budget
-from diag.collectors.storage import collect, parse_df, parse_snapshots, parse_du
+from diag.collectors.storage import (
+    _pick_drill_down_targets,
+    collect,
+    parse_df,
+    parse_snapshots,
+    parse_du,
+)
 from diag.runner import CommandResult
 
 FIXTURE_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
@@ -100,6 +106,34 @@ def ok_result(stdout):
 def timed_out_result():
     return CommandResult(ok=False, stdout="", stderr="", error="timed out",
                           timed_out=True)
+
+
+class TestPickDrillDownTargets(unittest.TestCase):
+    def test_skips_descendants_of_already_selected_targets(self):
+        # du -d 2 emits both /h/A and /h/A/child as separate rows when both
+        # are large. Drilling the child adds nothing over drilling the
+        # parent, so it must not consume one of the limited drill-down slots
+        # -- that slot should go to a sibling large directory instead.
+        home = "/h"
+        dirs = [
+            {"path": "/h/A", "bytes": 60 * 1024 ** 3},
+            {"path": "/h/A/child", "bytes": 55 * 1024 ** 3},
+            {"path": "/h/B", "bytes": 20 * 1024 ** 3},
+        ]
+        targets = _pick_drill_down_targets(dirs, home)
+        self.assertIn("/h/A", targets)
+        self.assertIn("/h/B", targets)
+        self.assertNotIn("/h/A/child", targets)
+
+    def test_prefix_lookalike_is_not_treated_as_descendant(self):
+        home = "/h"
+        dirs = [
+            {"path": "/h/Library", "bytes": 60 * 1024 ** 3},
+            {"path": "/h/Lib", "bytes": 20 * 1024 ** 3},
+        ]
+        targets = _pick_drill_down_targets(dirs, home)
+        self.assertIn("/h/Library", targets)
+        self.assertIn("/h/Lib", targets)
 
 
 class TestCollectDrillDown(unittest.TestCase):

@@ -1,5 +1,6 @@
 """df / tmutil / du からストレージ情報を収集する。判定はしない。"""
 
+import os
 import re
 from typing import Any, Dict, List
 
@@ -14,13 +15,16 @@ DF_ROW_RE = re.compile(
 DU_ROW_RE = re.compile(r"^(\d+)\t(.+)$")
 
 # Amendment (drill-down): du -k -d 2 on $HOME stops at ~/Library. The real
-# culprits live 2-4 levels deeper. Deepening the global du is too slow
-# (measured: -d 4 on ~ still hadn't finished after 280s), so instead we run a
-# second, targeted du -k -d 2 against only the largest first-pass
-# directories. This constant caps how many of those we drill into.
-DRILL_DOWN_COUNT = 4
+# culprits (e.g. Library/Developer/Xcode/iOS DeviceSupport) live 3 levels
+# deeper. Deepening the global du is too slow (measured: -d 4 on ~ still
+# hadn't finished after 280s), so instead we run a second, targeted
+# du -k -d 3 against only the largest first-pass directories (measured:
+# du -k -d 3 ~/Library took 39.2s, well inside the per-target budget below).
+# This constant caps how many of those we drill into.
+DRILL_DOWN_COUNT = 6
 DRILL_DOWN_MIN_BYTES = 5 * GB
-DRILL_DOWN_TIMEOUT_SECONDS = 30.0
+DRILL_DOWN_DEPTH = "3"
+DRILL_DOWN_TIMEOUT_SECONDS = 60.0
 DIRS_KEEP = 200
 
 
@@ -87,20 +91,40 @@ def parse_du(text):
     return {"dirs": dirs, "error": None}
 
 
+def _is_descendant_of(path, ancestor):
+    # type: (str, str) -> bool
+    """path が ancestor の子孫かどうかをパス構成要素の境界で判定する。
+
+    "/a/Lib" は "/a/Library" の子孫ではない (bare startswith だと誤判定する)。
+    analyzer.py の同名関数と同じロジック
+    (collector からは analyzer に依存させないためここに複製している)。
+    """
+    return path.startswith(ancestor + os.path.sep)
+
+
 def _pick_drill_down_targets(dirs, home):
     # type: (List[Dict[str, Any]], str) -> List[str]
     """1 パス目の結果から、深掘りする上位ディレクトリを選ぶ。
 
     ホームディレクトリ自身 (du が必ず出す親合計) は除外する。
+
+    du -d 2 は深さ 1 と深さ 2 の両方の行を出力するため、大きい親ディレクトリ
+    (例: Parallels) とその子 (例: Parallels/Windows 11.pvm) が両方とも
+    上位に来ることがある。子を深掘りしても親の 2 パス目スキャンに
+    含まれる内容以上のものは得られないので、既に選んだターゲットの子孫は
+    スキップし、その分の枠を別の大きいディレクトリに回す。
     """
     home_rstripped = home.rstrip("/")
     targets = []  # type: List[str]
     for d in dirs:
         if len(targets) >= DRILL_DOWN_COUNT:
             break
-        if d["path"].rstrip("/") == home_rstripped:
+        path_rstripped = d["path"].rstrip("/")
+        if path_rstripped == home_rstripped:
             continue
         if d["bytes"] < DRILL_DOWN_MIN_BYTES:
+            continue
+        if any(_is_descendant_of(path_rstripped, t.rstrip("/")) for t in targets):
             continue
         targets.append(d["path"])
     return targets
@@ -175,7 +199,7 @@ def collect(budget, home):
         drill_timeout = budget.allot(DRILL_DOWN_TIMEOUT_SECONDS)
         if drill_timeout <= 0:
             break
-        drill_res = run(["du", "-k", "-d", "2", target], timeout=drill_timeout)
+        drill_res = run(["du", "-k", "-d", DRILL_DOWN_DEPTH, target], timeout=drill_timeout)
         if drill_res.stdout:
             parsed = parse_du(drill_res.stdout)
             second_pass_batches.append(parsed["dirs"])

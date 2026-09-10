@@ -361,6 +361,27 @@ class TestAnalyzeReclaimable(unittest.TestCase):
         self.assertIn("xcrun simctl delete unavailable", matches[0].action_cmd)
 
 
+    def test_depth_3_catalog_entry_produces_finding_when_present_in_dirs(self):
+        # Proves the analyzer half of the depth-3 drill-down: if the
+        # collector's dirs list contains a depth-3 catalog path (as it will
+        # once storage.py drills to -d 3), the analyzer must still flag it.
+        data = empty_data()
+        home = "/Users/test"
+        ios_ds = home + "/Library/Developer/Xcode/iOS DeviceSupport"
+        data["storage"]["dirs"] = [
+            {"path": home, "bytes": int(90 * 1024 ** 3)},
+            {"path": home + "/Library", "bytes": int(89 * 1024 ** 3)},
+            {"path": home + "/Library/Developer", "bytes": int(25 * 1024 ** 3)},
+            {"path": home + "/Library/Developer/Xcode", "bytes": int(12 * 1024 ** 3)},
+            {"path": ios_ds, "bytes": int(6.1 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if ios_ds in f.title]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].severity, "warning")
+        self.assertIn("rm -rf", matches[0].action_cmd)
+
+
 class TestVolumeFindingBreakdown(unittest.TestCase):
     def test_evidence_includes_top_contributing_dirs_not_just_percent(self):
         data = empty_data()
@@ -380,9 +401,12 @@ class TestVolumeFindingBreakdown(unittest.TestCase):
         vol_findings = [f for f in findings if "System/Volumes/Data" in f.title]
         self.assertEqual(len(vol_findings), 1)
         evidence = vol_findings[0].evidence
-        self.assertIn(home + "/Library", evidence)
-        self.assertIn(home + "/Developer", evidence)
-        # not just the raw percentage restated with nothing else
+        # the finding names the actual contributing directories and their
+        # sizes, not just the raw percentage restated with nothing else
+        self.assertIn("Library", evidence)
+        self.assertIn("89.0", evidence)
+        self.assertIn("Developer", evidence)
+        self.assertIn("25.0", evidence)
         self.assertNotIn(home, evidence.splitlines()[0])
 
 
