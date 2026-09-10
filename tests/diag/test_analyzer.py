@@ -360,6 +360,26 @@ class TestAnalyzeReclaimable(unittest.TestCase):
         self.assertEqual(len(matches), 1)
         self.assertIn("xcrun simctl delete unavailable", matches[0].action_cmd)
 
+    def test_coresimulator_does_not_overpromise_full_size_freed(self):
+        # `simctl delete unavailable` only removes devices whose runtime is
+        # no longer installed. On a machine where every runtime is still
+        # installed this frees 0 bytes, even though the directory itself
+        # (13.4 GB here) is huge. The finding must not claim the full
+        # measured size will be freed, and must explain the actual
+        # (conditional) effect.
+        data = empty_data()
+        home = "/Users/test"
+        devices = home + "/Library/Developer/CoreSimulator/Devices"
+        data["storage"]["dirs"] = [
+            {"path": devices, "bytes": int(13.4 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if devices in f.title]
+        self.assertEqual(len(matches), 1)
+        expect = matches[0].action_expect
+        self.assertNotIn("13.4 GB を解放します", expect)
+        self.assertIn("ランタイム", expect)
+
 
     def test_depth_3_catalog_entry_produces_finding_when_present_in_dirs(self):
         # Proves the analyzer half of the depth-3 drill-down: if the

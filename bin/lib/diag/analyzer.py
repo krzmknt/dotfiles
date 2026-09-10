@@ -66,10 +66,29 @@ RECLAIMABLE_CATALOG = [
     },
     {
         "rel_path": "Library/Developer/CoreSimulator/Devices",
-        "cause": "iOS/watchOS シミュレータデバイスの実体です",
+        "cause": (
+            "iOS/watchOS シミュレータの各デバイス (ランタイムごと) の実体です。"
+            "使わなくなったランタイムやデバイスが溜まると肥大化します。"
+            "Xcode の 設定 > Platforms からランタイムごと削除するか、"
+            "xcrun simctl delete <device-id> で個別のデバイスを削除できます"
+        ),
         "cmd": "xcrun simctl delete unavailable",
         "regenerates": True,
-        "regen_note": "使えなくなったデバイスだけを削除します。必要なら再作成できます",
+        # Amendment (honesty fix): `simctl delete unavailable` only removes
+        # devices whose runtime is no longer installed. On a machine where
+        # every device's runtime is still installed (the common case), this
+        # frees ZERO bytes even though the directory itself is huge. Do NOT
+        # claim it frees the measured size -- state the actual, conditional
+        # effect instead. See _analyze_reclaimable's overpromise guard,
+        # which requires every catalog entry's expect text to be accurate.
+        "expect_override": (
+            "既にアンインストールしたランタイムに属すデバイスがあれば、"
+            "その分だけ解放します。全てのランタイムが現役の場合は 0 バイトです。"
+            "実際にどれだけ解放されるかは実行前には分かりません。"
+            "特定のランタイムやデバイスを狙って消したい場合は、"
+            "Xcode の 設定 > Platforms、または "
+            "xcrun simctl delete <device-id> を使ってください"
+        ),
     },
     {
         "rel_path": "Library/Caches",
@@ -455,13 +474,24 @@ def _analyze_reclaimable(data, findings, home):
 
         size_gb = size_bytes / GB
         severity = "warning" if size_bytes >= RECLAIMABLE_WARNING_BYTES else "info"
-        regen_note = entry.get("regen_note")
-        if regen_note:
-            expect = "%.1f GB を解放します。%s" % (size_gb, regen_note)
-        elif entry.get("regenerates"):
-            expect = "%.1f GB を解放します。中身は必要に応じて再生成されます" % size_gb
+        # Amendment (honesty fix): most catalog commands (rm -rf on the
+        # directory itself, or a tool's own "clean everything" command)
+        # really do free ~the full measured size, so the default text
+        # claims that. But a command like `simctl delete unavailable` only
+        # removes a conditional subset and may free nothing at all -- for
+        # those, the entry supplies expect_override and we must use it
+        # verbatim instead of promising the measured size.
+        expect_override = entry.get("expect_override")
+        if expect_override:
+            expect = expect_override
         else:
-            expect = "%.1f GB を解放します" % size_gb
+            regen_note = entry.get("regen_note")
+            if regen_note:
+                expect = "%.1f GB を解放します。%s" % (size_gb, regen_note)
+            elif entry.get("regenerates"):
+                expect = "%.1f GB を解放します。中身は必要に応じて再生成されます" % size_gb
+            else:
+                expect = "%.1f GB を解放します" % size_gb
 
         findings.append(
             Finding(
