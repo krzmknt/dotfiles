@@ -1,0 +1,6 @@
+PID	Status	Label
+66760	-9	com.apple.trustd.agent
+-	0	com.apple.mdworker.mail
+-	0	com.apple.appkit.xpc.ColorSampler
+1234	0	com.apple.Finder
+-	78	com.example.brokenagent
