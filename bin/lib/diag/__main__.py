@@ -102,6 +102,9 @@ def _render_tty(findings):
     lines = []
     for f in findings:
         lines.append("[%s] %s" % (f.severity.upper(), f.title))
+        if f.evidence:
+            for evidence_line in f.evidence.splitlines():
+                lines.append("    %s" % evidence_line)
         lines.append("    %s" % f.action_cmd)
         lines.append("    -> %s" % f.action_expect)
     return "\n".join(lines)
