@@ -1,6 +1,10 @@
 import os
 import unittest
-from diag.collectors.storage import parse_df, parse_snapshots, parse_du
+from unittest.mock import patch
+
+from diag.budget import Budget
+from diag.collectors.storage import collect, parse_df, parse_snapshots, parse_du
+from diag.runner import CommandResult
 
 FIXTURE_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 
@@ -87,6 +91,83 @@ class TestParseDu(unittest.TestCase):
             "/Users/test/Downloads",
             "/Users/test/Documents",
         ])
+
+
+def ok_result(stdout):
+    return CommandResult(ok=True, stdout=stdout, stderr="")
+
+
+def timed_out_result():
+    return CommandResult(ok=False, stdout="", stderr="", error="timed out",
+                          timed_out=True)
+
+
+class TestCollectDrillDown(unittest.TestCase):
+    """collect() の 2 パス目 (大きいディレクトリへの深掘り) の挙動。
+
+    du を実際に実行すると数分かかるため、diag.collectors.storage.run を
+    差し替えて呼び出し列を制御する。
+    """
+
+    def setUp(self):
+        self.home = "/Users/test"
+
+    def _first_pass_stdout(self):
+        # home 自身 (90G) + 2 つの深掘り対象 (>=5G) + 1 つの小さいディレクトリ
+        return (
+            "94371840\t/Users/test\n"
+            "62914560\t/Users/test/Library\n"
+            "10485760\t/Users/test/Developer\n"
+            "1048576\t/Users/test/Downloads\n"
+        )
+
+    def test_merges_second_pass_rows_and_sets_deep_scanned(self):
+        first = ok_result(self._first_pass_stdout())
+        second_library = ok_result(
+            "62914560\t/Users/test/Library\n"
+            "37748736\t/Users/test/Library/Application Support\n"
+        )
+        second_developer = ok_result(
+            "10485760\t/Users/test/Developer\n"
+            "8388608\t/Users/test/Developer/Xcode\n"
+        )
+
+        calls = [ok_result(""), ok_result(""), first, second_library, second_developer]
+
+        def fake_run(argv, timeout):
+            return calls.pop(0)
+
+        with patch("diag.collectors.storage.run", side_effect=fake_run):
+            budget = Budget(total_seconds=600.0)
+            result = collect(budget, self.home)
+
+        paths = [d["path"] for d in result["dirs"]]
+        self.assertIn("/Users/test/Library/Application Support", paths)
+        self.assertIn("/Users/test/Developer/Xcode", paths)
+        self.assertEqual(
+            set(result["deep_scanned"]),
+            {"/Users/test/Library", "/Users/test/Developer"},
+        )
+        # sizes remain sorted descending after merge
+        sizes = [d["bytes"] for d in result["dirs"]]
+        self.assertEqual(sizes, sorted(sizes, reverse=True))
+
+    def test_drill_down_timeout_keeps_first_pass_data(self):
+        first = ok_result(self._first_pass_stdout())
+        calls = [ok_result(""), ok_result(""), first, timed_out_result(), timed_out_result()]
+
+        def fake_run(argv, timeout):
+            return calls.pop(0)
+
+        with patch("diag.collectors.storage.run", side_effect=fake_run):
+            budget = Budget(total_seconds=600.0)
+            result = collect(budget, self.home)
+
+        paths = [d["path"] for d in result["dirs"]]
+        self.assertIn("/Users/test/Library", paths)
+        self.assertIn("/Users/test/Developer", paths)
+        self.assertEqual(result["deep_scanned"], [])
+        self.assertFalse(result["du_truncated"])
 
 
 if __name__ == "__main__":

@@ -7,10 +7,21 @@ from ..budget import Budget
 from ..runner import run
 
 KB = 1024
+GB = 1024 ** 3
 DF_ROW_RE = re.compile(
     r"^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+\S+\s+\S+\s+\S+\s+(/.*)$"
 )
 DU_ROW_RE = re.compile(r"^(\d+)\t(.+)$")
+
+# Amendment (drill-down): du -k -d 2 on $HOME stops at ~/Library. The real
+# culprits live 2-4 levels deeper. Deepening the global du is too slow
+# (measured: -d 4 on ~ still hadn't finished after 280s), so instead we run a
+# second, targeted du -k -d 2 against only the largest first-pass
+# directories. This constant caps how many of those we drill into.
+DRILL_DOWN_COUNT = 4
+DRILL_DOWN_MIN_BYTES = 5 * GB
+DRILL_DOWN_TIMEOUT_SECONDS = 30.0
+DIRS_KEEP = 200
 
 
 def parse_df(text):
@@ -76,6 +87,42 @@ def parse_du(text):
     return {"dirs": dirs, "error": None}
 
 
+def _pick_drill_down_targets(dirs, home):
+    # type: (List[Dict[str, Any]], str) -> List[str]
+    """1 パス目の結果から、深掘りする上位ディレクトリを選ぶ。
+
+    ホームディレクトリ自身 (du が必ず出す親合計) は除外する。
+    """
+    home_rstripped = home.rstrip("/")
+    targets = []  # type: List[str]
+    for d in dirs:
+        if len(targets) >= DRILL_DOWN_COUNT:
+            break
+        if d["path"].rstrip("/") == home_rstripped:
+            continue
+        if d["bytes"] < DRILL_DOWN_MIN_BYTES:
+            continue
+        targets.append(d["path"])
+    return targets
+
+
+def _merge_dirs(first_pass, second_pass_batches):
+    # type: (List[Dict[str, Any]], List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]
+    """1 パス目と 2 パス目の結果をパスで重複排除しつつマージし、サイズ降順で返す。
+
+    同じパスが両方に現れた場合は後勝ち (2 パス目、より深い計測を優先) とする。
+    """
+    merged = {}  # type: Dict[str, Dict[str, Any]]
+    for d in first_pass:
+        merged[d["path"]] = d
+    for batch in second_pass_batches:
+        for d in batch:
+            merged[d["path"]] = d
+    result = list(merged.values())
+    result.sort(key=lambda d: d["bytes"], reverse=True)
+    return result
+
+
 def collect(budget, home):
     # type: (Budget, str) -> Dict[str, Any]
     """df / tmutil / du を実行する。du は時間予算の大半を使う。"""
@@ -83,6 +130,7 @@ def collect(budget, home):
         "volumes": [],
         "snapshots": [],
         "dirs": [],
+        "deep_scanned": [],
         "df_error": None,
         "snapshot_error": None,
         "du_error": None,
@@ -107,13 +155,36 @@ def collect(budget, home):
     du_budget = budget.allot(300.0)
     du_res = run(["du", "-k", "-d", "2", home], timeout=du_budget)
     # du は権限エラーで終了コードが非ゼロになるが、stdout は有効なことが多い
+    first_pass_dirs = []  # type: List[Dict[str, Any]]
     if du_res.stdout:
         parsed = parse_du(du_res.stdout)
-        out["dirs"] = parsed["dirs"][:50]
+        first_pass_dirs = parsed["dirs"]
+        out["dirs"] = first_pass_dirs[:DIRS_KEEP]
     if du_res.timed_out:
         out["du_truncated"] = True
         out["du_error"] = "計測を打ち切りました (%.0f 秒)" % du_budget
     elif not du_res.ok and not du_res.stdout:
         out["du_error"] = du_res.error
+
+    # 2 パス目: 1 パス目で見えた大きいディレクトリだけをさらに深く掘る。
+    # 全体を深くすると時間予算を使い切ってしまうため、対象を絞る。
+    targets = _pick_drill_down_targets(first_pass_dirs, home)
+    second_pass_batches = []  # type: List[List[Dict[str, Any]]]
+    deep_scanned = []  # type: List[str]
+    for target in targets:
+        drill_timeout = budget.allot(DRILL_DOWN_TIMEOUT_SECONDS)
+        if drill_timeout <= 0:
+            break
+        drill_res = run(["du", "-k", "-d", "2", target], timeout=drill_timeout)
+        if drill_res.stdout:
+            parsed = parse_du(drill_res.stdout)
+            second_pass_batches.append(parsed["dirs"])
+            deep_scanned.append(target)
+        # タイムアウトしても 1 パス目のデータは残すので、失敗として扱わない。
+
+    if second_pass_batches:
+        merged = _merge_dirs(first_pass_dirs, second_pass_batches)
+        out["dirs"] = merged[:DIRS_KEEP]
+    out["deep_scanned"] = deep_scanned
 
     return out

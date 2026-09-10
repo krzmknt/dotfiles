@@ -263,6 +263,129 @@ class TestAnalyzeStorage(unittest.TestCase):
         self.assertIn(quoted + "/*", vol_findings[0].action_cmd)
 
 
+class TestAnalyzeReclaimable(unittest.TestCase):
+    def test_catalog_entry_over_1gb_produces_finding_naming_cause_and_remedy(self):
+        data = empty_data()
+        home = "/Users/test"
+        ios_ds = home + "/Library/Developer/Xcode/iOS DeviceSupport"
+        data["storage"]["dirs"] = [
+            {"path": ios_ds, "bytes": int(6.1 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if ios_ds in f.title]
+        self.assertEqual(len(matches), 1)
+        f = matches[0]
+        # cause: what created it
+        self.assertIn("実機", f.why)
+        # remedy: a concrete removal command
+        self.assertIn("rm -rf", f.action_cmd)
+        self.assertIn(shlex.quote(ios_ds), f.action_cmd)
+        # states how much space is freed
+        self.assertIn("6.1", f.action_expect)
+
+    def test_tiny_entry_produces_no_reclaimable_finding(self):
+        # DerivedData is normally ~12K on a real machine -- must never fire.
+        data = empty_data()
+        home = "/Users/test"
+        derived = home + "/Library/Developer/Xcode/DerivedData"
+        data["storage"]["dirs"] = [
+            {"path": derived, "bytes": 12 * 1024},
+        ]
+        findings = analyze(data, home=home)
+        self.assertFalse(any(derived in f.title for f in findings))
+
+    def test_absent_entry_produces_no_finding(self):
+        data = empty_data()
+        home = "/Users/test"
+        data["storage"]["dirs"] = []
+        findings = analyze(data, home=home)
+        self.assertEqual(findings, [])
+
+    def test_entry_over_5gb_is_warning(self):
+        data = empty_data()
+        home = "/Users/test"
+        ios_ds = home + "/Library/Developer/Xcode/iOS DeviceSupport"
+        data["storage"]["dirs"] = [
+            {"path": ios_ds, "bytes": int(6.1 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if ios_ds in f.title]
+        self.assertEqual(matches[0].severity, "warning")
+
+    def test_entry_under_5gb_is_info(self):
+        data = empty_data()
+        home = "/Users/test"
+        caches = home + "/Library/Caches"
+        data["storage"]["dirs"] = [
+            {"path": caches, "bytes": int(2 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if caches in f.title]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].severity, "info")
+
+    def test_path_with_space_is_shell_quoted(self):
+        data = empty_data()
+        home = "/Users/test"
+        watch_ds = home + "/Library/Developer/Xcode/watchOS DeviceSupport"
+        data["storage"]["dirs"] = [
+            {"path": watch_ds, "bytes": int(5.3 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if watch_ds in f.title]
+        self.assertEqual(len(matches), 1)
+        self.assertIn(shlex.quote(watch_ds), matches[0].action_cmd)
+
+    def test_npm_cache_uses_tool_command_not_rm(self):
+        data = empty_data()
+        home = "/Users/test"
+        npm_dir = home + "/.npm"
+        data["storage"]["dirs"] = [
+            {"path": npm_dir, "bytes": int(1.7 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if npm_dir in f.title]
+        self.assertEqual(len(matches), 1)
+        self.assertIn("npm cache clean --force", matches[0].action_cmd)
+
+    def test_coresimulator_uses_simctl_command(self):
+        data = empty_data()
+        home = "/Users/test"
+        devices = home + "/Library/Developer/CoreSimulator/Devices"
+        data["storage"]["dirs"] = [
+            {"path": devices, "bytes": int(13.4 * 1024 ** 3)},
+        ]
+        findings = analyze(data, home=home)
+        matches = [f for f in findings if devices in f.title]
+        self.assertEqual(len(matches), 1)
+        self.assertIn("xcrun simctl delete unavailable", matches[0].action_cmd)
+
+
+class TestVolumeFindingBreakdown(unittest.TestCase):
+    def test_evidence_includes_top_contributing_dirs_not_just_percent(self):
+        data = empty_data()
+        home = "/Users/test"
+        data["storage"]["volumes"] = [
+            {"filesystem": "/dev/disk3s5", "total_bytes": 100 * 1024 ** 3,
+             "used_bytes": 92 * 1024 ** 3, "available_bytes": 8 * 1024 ** 3,
+             "capacity_percent": 92, "mounted_on": "/System/Volumes/Data"}
+        ]
+        data["storage"]["dirs"] = [
+            {"path": home, "bytes": 90 * 1024 ** 3},
+            {"path": home + "/Library", "bytes": 89 * 1024 ** 3},
+            {"path": home + "/Library/Application Support", "bytes": 37 * 1024 ** 3},
+            {"path": home + "/Developer", "bytes": 25 * 1024 ** 3},
+        ]
+        findings = analyze(data, home=home)
+        vol_findings = [f for f in findings if "System/Volumes/Data" in f.title]
+        self.assertEqual(len(vol_findings), 1)
+        evidence = vol_findings[0].evidence
+        self.assertIn(home + "/Library", evidence)
+        self.assertIn(home + "/Developer", evidence)
+        # not just the raw percentage restated with nothing else
+        self.assertNotIn(home, evidence.splitlines()[0])
+
+
 class TestAnalyzeThermal(unittest.TestCase):
     def test_throttling_is_critical(self):
         data = empty_data()

@@ -18,6 +18,82 @@ DISK_WARNING_PERCENT = 80
 SWAPOUT_WARNING = 100000
 DIR_WARNING_BYTES = 10 * 1024 ** 3
 GB = float(1024 ** 3)
+RECLAIMABLE_MIN_BYTES = 1 * 1024 ** 3
+RECLAIMABLE_WARNING_BYTES = 5 * 1024 ** 3
+VOLUME_EVIDENCE_MIN = 3
+VOLUME_EVIDENCE_MAX = 5
+
+# reclaimable-space catalog: known locations where large size has a known,
+# explainable cause and a standard, safe removal path. Paths are relative to
+# home. Each entry names WHAT CREATED the directory (so the user does not
+# have to reverse-engineer it themselves) and gives a concrete command to
+# reclaim the space. Entries are only ever turned into findings when the
+# measured size is >= RECLAIMABLE_MIN_BYTES (see _analyze_reclaimable) --
+# e.g. DerivedData is normally a few KB and must never be flagged.
+RECLAIMABLE_CATALOG = [
+    {
+        "rel_path": "Library/Developer/Xcode/iOS DeviceSupport",
+        "cause": (
+            "実機を Xcode に接続するたびに、その iOS バージョンのシンボルが"
+            "保存されます。過去のバージョン分は再接続すれば再生成されるので"
+            "削除してよいです"
+        ),
+        "cmd": "rm -rf %s",
+        "regenerates": True,
+    },
+    {
+        "rel_path": "Library/Developer/Xcode/watchOS DeviceSupport",
+        "cause": (
+            "実機の watchOS を Xcode に接続するたびに、そのバージョンの"
+            "シンボルが保存されます。過去のバージョン分は再接続すれば"
+            "再生成されるので削除してよいです"
+        ),
+        "cmd": "rm -rf %s",
+        "regenerates": True,
+    },
+    {
+        "rel_path": "Library/Developer/Xcode/DerivedData",
+        "cause": "Xcode のビルド中間生成物です",
+        "cmd": "rm -rf %s",
+        "regenerates": True,
+        "regen_note": "削除すると次回ビルドが遅くなるだけで、内容は再生成されます",
+    },
+    {
+        "rel_path": "Library/Developer/Xcode/Archives",
+        "cause": "Xcode の Organizer に残った過去のビルドアーカイブです",
+        "cmd": "rm -rf %s",
+        "regenerates": False,
+        "regen_note": "配布済みのアーカイブは削除してよいですが、再生成はできません",
+    },
+    {
+        "rel_path": "Library/Developer/CoreSimulator/Devices",
+        "cause": "iOS/watchOS シミュレータデバイスの実体です",
+        "cmd": "xcrun simctl delete unavailable",
+        "regenerates": True,
+        "regen_note": "使えなくなったデバイスだけを削除します。必要なら再作成できます",
+    },
+    {
+        "rel_path": "Library/Caches",
+        "cause": "各アプリのキャッシュです",
+        "cmd": "rm -rf %s/*",
+        "regenerates": True,
+        "regen_note": "削除しても各アプリが必要に応じて再生成します",
+    },
+    {
+        "rel_path": ".npm",
+        "cause": "npm がパッケージ取得時に保存するダウンロードキャッシュです",
+        "cmd": "npm cache clean --force",
+        "regenerates": True,
+        "regen_note": "削除しても次回インストール時に再取得されるだけです",
+    },
+    {
+        "rel_path": "Library/Logs",
+        "cause": "各アプリが書き出したログファイルです",
+        "cmd": "rm -rf %s/*",
+        "regenerates": True,
+        "regen_note": "削除しても動作に影響なく、必要なログは再度書き出されます",
+    },
+]  # type: List[Dict[str, Any]]
 
 # Amendment A4(b): launchctl list has hundreds of rows with nonzero status
 # where the service is actually running (status -9 recorded from a previous
@@ -184,9 +260,47 @@ def _du_command_for_mount(mounted_on):
     return "du -sh %s/* | sort -rh | head -20" % quoted
 
 
+def _top_contributing_dirs(dirs, home):
+    # type: (List[Dict[str, Any]], str) -> List[Dict[str, Any]]
+    """home 配下の、home 自身を除いた最大サイズのディレクトリを返す。
+
+    Amendment A4(a) と同じ理由でホームディレクトリ自身は除外する
+    (du が必ず出す親合計であり、報告しても情報がない)。
+    """
+    home_rstripped = home.rstrip("/")
+    home_prefix = home_rstripped + os.path.sep
+    candidates = [
+        d for d in dirs
+        if d["path"].rstrip("/") != home_rstripped and d["path"].startswith(home_prefix)
+    ]
+    candidates = sorted(candidates, key=lambda d: d["bytes"], reverse=True)
+    return candidates[:VOLUME_EVIDENCE_MAX]
+
+
+def _format_volume_evidence(vol, dirs, home):
+    # type: (Dict[str, Any], List[Dict[str, Any]], str) -> str
+    """ボリュームの使用率所見の evidence を、内訳付きで組み立てる。
+
+    「92% です」だけでは何が容量を占有しているか分からないというユーザー"
+    フィードバックを受け、収集済みの dirs から寄与の大きい順に数件を
+    埋め込み、所見単体で原因の見当がつくようにする。
+    """
+    lines = [
+        "空き %.1f GB / 全体 %.1f GB"
+        % (vol["available_bytes"] / GB, vol["total_bytes"] / GB)
+    ]
+    top_dirs = _top_contributing_dirs(dirs, home)
+    if len(top_dirs) >= VOLUME_EVIDENCE_MIN:
+        lines.append("内訳 (上位):")
+        for d in top_dirs:
+            lines.append("  %s: %.1f GB" % (d["path"], d["bytes"] / GB))
+    return "\n".join(lines)
+
+
 def _analyze_storage(data, findings, home):
     # type: (Dict[str, Any], List[Finding], str) -> None
     storage = data["storage"]
+    dirs = storage.get("dirs", [])
 
     for vol in storage.get("volumes", []):
         # Amendment A3: skip pseudo/ephemeral filesystems that are full by
@@ -202,8 +316,7 @@ def _analyze_storage(data, findings, home):
             Finding(
                 severity=severity,
                 title="%s の使用率が %d%% です" % (vol["mounted_on"], pct),
-                evidence="空き %.1f GB / 全体 %.1f GB"
-                % (vol["available_bytes"] / GB, vol["total_bytes"] / GB),
+                evidence=_format_volume_evidence(vol, dirs, home),
                 why=(
                     "空き容量が少ないと、仮想メモリの退避先やアプリの一時ファイルが"
                     "確保できず、動作が不安定になったり極端に遅くなります"
@@ -236,6 +349,10 @@ def _analyze_storage(data, findings, home):
         )
 
     home_rstripped = home.rstrip("/")
+    catalog_paths = set(
+        os.path.join(home, entry["rel_path"]).rstrip("/")
+        for entry in RECLAIMABLE_CATALOG
+    )
     reported = 0
     emitted_paths = []  # type: List[str]
     for d in storage.get("dirs", []):
@@ -247,6 +364,13 @@ def _analyze_storage(data, findings, home):
         if d["path"].rstrip("/") == home_rstripped:
             continue
         if d["bytes"] < DIR_WARNING_BYTES:
+            continue
+        # A path already covered by the reclaimable catalog gets a more
+        # specific finding (cause + concrete removal command) from
+        # _analyze_reclaimable. Reporting it again here with a generic
+        # "look inside it yourself" du command would just duplicate and
+        # dilute that more useful finding.
+        if d["path"].rstrip("/") in catalog_paths:
             continue
         # du -d 2 emits both depth levels, so a child directory's total is
         # already included in its parent's total. Once a parent has been
@@ -272,6 +396,65 @@ def _analyze_storage(data, findings, home):
         )
         emitted_paths.append(path_rstripped)
         reported += 1
+
+
+def _build_reclaimable_cmd(entry, abs_path):
+    # type: (Dict[str, Any], str) -> str
+    """カタログエントリの削除コマンドを組み立てる。
+
+    パスを引数に取るテンプレート ("rm -rf %s" など) は shlex.quote した
+    絶対パスを埋め込む。ツール自身のコマンド (npm cache clean --force など)
+    は引数を取らないのでそのまま返す。
+    """
+    if "%s" in entry["cmd"]:
+        return entry["cmd"] % shlex.quote(abs_path)
+    return entry["cmd"]
+
+
+def _analyze_reclaimable(data, findings, home):
+    # type: (Dict[str, Any], List[Finding], str) -> None
+    """既知の「肥大化しやすい場所」カタログと照合し、削除候補を報告する。
+
+    Amendment (reclaimable catalog): "/System/Volumes/Data の使用率が
+    92% です" だけではユーザーは何が原因でどう減らせるか分からない、
+    というフィードバックへの対応。何が作ったのか (原因) と、
+    どう消せば良いか (対処) をあわせて示す。
+
+    DerivedData のようにカタログには載っているが実際にはほぼ空
+    (数十 KB) のエントリまで所見にしてしまうと騒音になるだけなので、
+    実測サイズが RECLAIMABLE_MIN_BYTES 以上のものだけを対象にする。
+    """
+    storage = data["storage"]
+    sizes = {}  # type: Dict[str, int]
+    for d in storage.get("dirs", []):
+        sizes[d["path"].rstrip("/")] = d["bytes"]
+
+    for entry in RECLAIMABLE_CATALOG:
+        abs_path = os.path.join(home, entry["rel_path"])
+        size_bytes = sizes.get(abs_path.rstrip("/"))
+        if size_bytes is None or size_bytes < RECLAIMABLE_MIN_BYTES:
+            continue
+
+        size_gb = size_bytes / GB
+        severity = "warning" if size_bytes >= RECLAIMABLE_WARNING_BYTES else "info"
+        regen_note = entry.get("regen_note")
+        if regen_note:
+            expect = "%.1f GB を解放します。%s" % (size_gb, regen_note)
+        elif entry.get("regenerates"):
+            expect = "%.1f GB を解放します。中身は必要に応じて再生成されます" % size_gb
+        else:
+            expect = "%.1f GB を解放します" % size_gb
+
+        findings.append(
+            Finding(
+                severity=severity,
+                title="%s が %.1f GB を占有しています" % (abs_path, size_gb),
+                evidence="%.1f GB (%s)" % (size_gb, abs_path),
+                why=entry["cause"],
+                action_cmd=_build_reclaimable_cmd(entry, abs_path),
+                action_expect=expect,
+            )
+        )
 
 
 def _analyze_thermal(data, findings):
@@ -350,6 +533,7 @@ def analyze(data, home=None):
     _analyze_cpu(data, findings)
     _analyze_memory(data, findings)
     _analyze_storage(data, findings, home)
+    _analyze_reclaimable(data, findings, home)
     _analyze_thermal(data, findings)
     _analyze_agents(data, findings)
     return sort_findings(findings)
