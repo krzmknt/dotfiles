@@ -1,0 +1,263 @@
+import os
+import unittest
+
+from diag.analyzer import analyze
+
+
+def empty_data():
+    """全項目正常のデータ。個別テストで一部だけ異常にする。"""
+    return {
+        "cpu": {"processes": [], "load1": 1.0, "load5": 1.0, "load15": 1.0,
+                "error": None},
+        "memory": {"page_size_bytes": 16384, "pages": {}, "free_bytes": 8 * 1024 ** 3,
+                   "compressed_bytes": 0, "swapins": 0, "swapouts": 0, "error": None},
+        "storage": {"volumes": [], "snapshots": [], "dirs": [],
+                    "df_error": None, "snapshot_error": None, "du_error": None,
+                    "du_truncated": False},
+        "thermal": {"cpu_speed_limit": 100, "has_thermal_warning": False,
+                    "raw": "", "error": None, "battery_raw": "",
+                    "battery_error": None},
+        "agents": {"services": [], "failing": [], "error": None},
+        "budget_exceeded": False,
+        "stalled_phase": None,
+    }
+
+
+class TestAnalyzeCpu(unittest.TestCase):
+    def test_runaway_process_is_critical(self):
+        data = empty_data()
+        data["cpu"]["processes"] = [
+            {"pid": 61442, "command": "Google Chrome He", "cpu_percent": 340.2,
+             "mem": "859M"}
+        ]
+        findings = analyze(data)
+        self.assertTrue(any(f.severity == "critical" for f in findings))
+
+    def test_runaway_finding_includes_pid_in_action(self):
+        data = empty_data()
+        data["cpu"]["processes"] = [
+            {"pid": 61442, "command": "Google Chrome He", "cpu_percent": 340.2,
+             "mem": "859M"}
+        ]
+        findings = analyze(data)
+        cpu_findings = [f for f in findings if "61442" in f.action_cmd]
+        self.assertEqual(len(cpu_findings), 1)
+        self.assertIn("61442", cpu_findings[0].action_cmd)
+
+    def test_moderate_cpu_is_warning_not_critical(self):
+        data = empty_data()
+        data["cpu"]["processes"] = [
+            {"pid": 100, "command": "foo", "cpu_percent": 95.0, "mem": "10M"}
+        ]
+        findings = analyze(data)
+        sevs = [f.severity for f in findings]
+        self.assertIn("warning", sevs)
+        self.assertNotIn("critical", sevs)
+
+    def test_idle_process_produces_no_finding(self):
+        data = empty_data()
+        data["cpu"]["processes"] = [
+            {"pid": 1, "command": "launchd", "cpu_percent": 0.4, "mem": "22M"}
+        ]
+        self.assertEqual(analyze(data), [])
+
+    def test_kernel_task_points_to_thermal_not_kill(self):
+        # Amendment A1: kernel_task is PID 0, cannot be sampled/killed.
+        # High CPU on it is a symptom of thermal control, not a runaway process.
+        data = empty_data()
+        data["cpu"]["processes"] = [
+            {"pid": 0, "command": "kernel_task", "cpu_percent": 250.0, "mem": "0M"}
+        ]
+        findings = analyze(data)
+        self.assertEqual(len(findings), 1)
+        f = findings[0]
+        self.assertEqual(f.severity, "warning")
+        self.assertIn("kernel_task", f.title)
+        self.assertNotIn("sample", f.action_cmd)
+        self.assertNotIn("kill", f.action_cmd)
+        self.assertEqual(f.action_cmd, "pmset -g therm")
+        self.assertNotIn("kill", f.action_expect)
+
+    def test_top_process_produces_no_finding(self):
+        # Amendment A2: `top` itself is a measurement artifact, never a finding.
+        data = empty_data()
+        data["cpu"]["processes"] = [
+            {"pid": 13784, "command": "top", "cpu_percent": 6.3, "mem": "5M"}
+        ]
+        self.assertEqual(analyze(data), [])
+
+    def test_top_process_high_cpu_still_produces_no_finding(self):
+        data = empty_data()
+        data["cpu"]["processes"] = [
+            {"pid": 13784, "command": "top", "cpu_percent": 200.0, "mem": "5M"}
+        ]
+        self.assertEqual(analyze(data), [])
+
+
+class TestAnalyzeStorage(unittest.TestCase):
+    def test_full_disk_is_critical(self):
+        data = empty_data()
+        data["storage"]["volumes"] = [
+            {"filesystem": "/dev/disk3s2", "total_bytes": 1000, "used_bytes": 950,
+             "available_bytes": 50, "capacity_percent": 95,
+             "mounted_on": "/System/Volumes/Data"}
+        ]
+        findings = analyze(data)
+        self.assertTrue(any(f.severity == "critical" for f in findings))
+
+    def test_healthy_disk_produces_no_finding(self):
+        data = empty_data()
+        data["storage"]["volumes"] = [
+            {"filesystem": "/dev/disk3s2", "total_bytes": 1000, "used_bytes": 300,
+             "available_bytes": 700, "capacity_percent": 30,
+             "mounted_on": "/"}
+        ]
+        self.assertEqual(analyze(data), [])
+
+    def test_snapshot_finding_includes_delete_command(self):
+        data = empty_data()
+        data["storage"]["snapshots"] = ["com.apple.TimeMachine.2026-09-08-120000.local"]
+        findings = analyze(data)
+        snap = [f for f in findings if "tmutil" in f.action_cmd]
+        self.assertEqual(len(snap), 1)
+        self.assertIn("2026-09-08-120000", snap[0].action_cmd)
+
+    def test_devfs_volume_produces_no_finding(self):
+        # Amendment A3: pseudo/ephemeral filesystems are full by design.
+        data = empty_data()
+        data["storage"]["volumes"] = [
+            {"filesystem": "devfs", "total_bytes": 1000, "used_bytes": 1000,
+             "available_bytes": 0, "capacity_percent": 100, "mounted_on": "/dev"}
+        ]
+        self.assertEqual(analyze(data), [])
+
+    def test_private_var_folders_volume_produces_no_finding(self):
+        data = empty_data()
+        data["storage"]["volumes"] = [
+            {"filesystem": "map -hosts", "total_bytes": 1000, "used_bytes": 980,
+             "available_bytes": 20, "capacity_percent": 98,
+             "mounted_on": "/private/var/folders/zz/tmp123/T"}
+        ]
+        self.assertEqual(analyze(data), [])
+
+    def test_system_volumes_data_at_92_percent_is_critical(self):
+        data = empty_data()
+        data["storage"]["volumes"] = [
+            {"filesystem": "/dev/disk3s5", "total_bytes": 1000, "used_bytes": 920,
+             "available_bytes": 80, "capacity_percent": 92,
+             "mounted_on": "/System/Volumes/Data"}
+        ]
+        findings = analyze(data)
+        self.assertTrue(any(f.severity == "critical" for f in findings))
+
+    def test_coresimulator_volume_under_volumes_still_reported(self):
+        # /Volumes/* is in the allowed prefix list per the amendment.
+        data = empty_data()
+        data["storage"]["volumes"] = [
+            {"filesystem": "/dev/disk9s1", "total_bytes": 1000, "used_bytes": 850,
+             "available_bytes": 150, "capacity_percent": 85,
+             "mounted_on": "/Volumes/CoreSimulator"}
+        ]
+        findings = analyze(data)
+        self.assertTrue(any(f.severity == "warning" for f in findings))
+
+    def test_home_directory_itself_produces_no_dir_finding(self):
+        # Amendment A4(a): du always emits the parent total as the largest entry.
+        data = empty_data()
+        home = "/Users/testuser"
+        data["storage"]["dirs"] = [
+            {"path": home, "bytes": 200 * 1024 ** 3},
+        ]
+        findings = analyze(data, home=home)
+        self.assertEqual(findings, [])
+
+    def test_other_large_dir_still_reported_when_home_excluded(self):
+        data = empty_data()
+        home = "/Users/testuser"
+        data["storage"]["dirs"] = [
+            {"path": home, "bytes": 200 * 1024 ** 3},
+            {"path": home + "/Library", "bytes": 50 * 1024 ** 3},
+        ]
+        findings = analyze(data, home=home)
+        self.assertEqual(len(findings), 1)
+        self.assertIn(home + "/Library", findings[0].title)
+
+
+class TestAnalyzeThermal(unittest.TestCase):
+    def test_throttling_is_critical(self):
+        data = empty_data()
+        data["thermal"]["cpu_speed_limit"] = 62
+        data["thermal"]["has_thermal_warning"] = True
+        findings = analyze(data)
+        self.assertTrue(any(f.severity == "critical" for f in findings))
+
+    def test_full_speed_produces_no_finding(self):
+        self.assertEqual(analyze(empty_data()), [])
+
+
+class TestAnalyzeAgents(unittest.TestCase):
+    def test_failing_agent_produces_finding(self):
+        data = empty_data()
+        data["agents"]["failing"] = [
+            {"pid": None, "status": 78, "label": "com.example.brokenagent"}
+        ]
+        findings = analyze(data)
+        self.assertTrue(any("com.example.brokenagent" in f.title for f in findings))
+
+    def test_running_service_with_pid_produces_no_finding(self):
+        # Amendment A4(b): status -9 on a RUNNING service is a normal record
+        # of a previous sleep/wake kill, not an ongoing failure.
+        data = empty_data()
+        data["agents"]["failing"] = [
+            {"pid": 4242, "status": -9, "label": "com.apple.somerunningservice"}
+        ]
+        self.assertEqual(analyze(data), [])
+
+    def test_many_failing_agents_capped_at_five_findings(self):
+        # Amendment A4(b): must never carry more than 5 agent findings.
+        data = empty_data()
+        data["agents"]["failing"] = [
+            {"pid": None, "status": -9, "label": "com.example.agent%d" % i}
+            for i in range(141)
+        ]
+        findings = analyze(data)
+        agent_findings = [f for f in findings if "launchctl" in f.action_cmd
+                          or "com.example.agent" in f.title
+                          or "常駐サービス" in f.title]
+        self.assertLessEqual(len(agent_findings), 5)
+
+
+class TestAnalyzeBudget(unittest.TestCase):
+    def test_budget_exceeded_is_first_and_critical(self):
+        data = empty_data()
+        data["budget_exceeded"] = True
+        data["stalled_phase"] = "storage"
+        findings = analyze(data)
+        self.assertGreater(len(findings), 0)
+        self.assertEqual(findings[0].severity, "critical")
+        self.assertIn("600", findings[0].title)
+
+    def test_stalled_phase_named_in_evidence(self):
+        data = empty_data()
+        data["budget_exceeded"] = True
+        data["stalled_phase"] = "storage"
+        findings = analyze(data)
+        self.assertIn("storage", findings[0].evidence)
+
+
+class TestAnalyzeOrdering(unittest.TestCase):
+    def test_critical_sorts_before_warning(self):
+        data = empty_data()
+        data["cpu"]["processes"] = [
+            {"pid": 1, "command": "warn", "cpu_percent": 95.0, "mem": "1M"},
+            {"pid": 2, "command": "crit", "cpu_percent": 300.0, "mem": "1M"},
+        ]
+        findings = analyze(data)
+        self.assertEqual(findings[0].severity, "critical")
+
+    def test_all_healthy_returns_empty_list(self):
+        self.assertEqual(analyze(empty_data()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

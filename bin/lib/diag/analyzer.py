@@ -1,0 +1,310 @@
+"""収集データに閾値を当てて Finding を生成する。
+
+閾値の知識を持つ唯一の場所。collector は判定しない。
+このモジュールは文字列を組み立てるだけで、何も実行しない
+(subprocess も kill も rm もしない)。
+"""
+
+import os
+from typing import Any, Dict, List
+
+from .models import Finding, sort_findings
+
+CPU_CRITICAL = 150.0
+CPU_WARNING = 80.0
+DISK_CRITICAL_PERCENT = 90
+DISK_WARNING_PERCENT = 80
+SWAPOUT_WARNING = 100000
+DIR_WARNING_BYTES = 10 * 1024 ** 3
+GB = float(1024 ** 3)
+
+# Amendment A4(b): launchctl list has hundreds of rows with nonzero status
+# where the service is actually running (status -9 recorded from a previous
+# sleep/wake kill is normal). Only report services that are NOT running, and
+# never flood the report with more than this many findings.
+AGENT_FINDING_LIMIT = 5
+
+# Amendment A3: only these mount points are real, user-facing volumes.
+# Everything else (devfs, CoreSimulator scratch, /private/var/folders temp
+# mounts, etc.) is full by design and cannot be acted on.
+_ALLOWED_MOUNT_PREFIXES = ("/System/Volumes/Data", "/Volumes/")
+
+
+def _is_reportable_volume(vol):
+    # type: (Dict[str, Any]) -> bool
+    mounted_on = vol.get("mounted_on", "")
+    filesystem = vol.get("filesystem", "")
+    if filesystem == "devfs" or filesystem.startswith("map"):
+        return False
+    if mounted_on == "/":
+        return True
+    for prefix in _ALLOWED_MOUNT_PREFIXES:
+        if mounted_on.startswith(prefix):
+            return True
+    return False
+
+
+def _analyze_budget(data, findings):
+    # type: (Dict[str, Any], List[Finding]) -> None
+    if not data.get("budget_exceeded"):
+        return
+    phase = data.get("stalled_phase") or "不明"
+    findings.append(
+        Finding(
+            severity="critical",
+            title="計測自体が 600 秒を超えました。これ自体がシステム異常の兆候です",
+            evidence="停止フェーズ: %s" % phase,
+            why=(
+                "通常この診断は 600 秒以内に完了します。超過は、"
+                "ディスク I/O の異常や launchd の不調でコマンドが応答していない"
+                "可能性を示します。以降の結果は部分的です"
+            ),
+            action_cmd="sudo fs_usage -w -f filesys | head -50",
+            action_expect=(
+                "ファイルシステムへのアクセスをリアルタイムで表示します。"
+                "特定プロセスが I/O を占有していれば、そこに繰り返し現れます"
+            ),
+        )
+    )
+
+
+def _analyze_cpu(data, findings):
+    # type: (Dict[str, Any], List[Finding]) -> None
+    for proc in data["cpu"].get("processes", []):
+        command = proc["command"]
+        cpu = proc["cpu_percent"]
+
+        # Amendment A2: `top` is the measurement tool itself and appears in
+        # its own output. It is never a finding.
+        if command == "top":
+            continue
+
+        if cpu < CPU_WARNING:
+            continue
+
+        # Amendment A1: kernel_task is PID 0. It cannot be sampled or killed,
+        # and high CPU there is macOS absorbing cycles for thermal control,
+        # not a runaway process. Point at the real cause (heat) instead.
+        if command == "kernel_task" or proc.get("pid") == 0:
+            findings.append(
+                Finding(
+                    severity="warning",
+                    title="kernel_task が CPU を %.1f%% 消費しています" % cpu,
+                    evidence="PID %s / %.1f%%" % (proc.get("pid"), cpu),
+                    why=(
+                        "kernel_task はプロセスではなく、macOS が CPU が高温に"
+                        "なったときに意図的に CPU サイクルを吸収するための仕組みです。"
+                        "これは暴走プロセスではなく、発熱の症状です。"
+                        "サンプリングも終了もできません (PID 0)"
+                    ),
+                    action_cmd="pmset -g therm",
+                    action_expect=(
+                        "現在の熱状態を表示します。対処は特定プロセスの終了ではなく、"
+                        "通気口の清掃や冷却など、冷やすことです"
+                    ),
+                )
+            )
+            continue
+
+        severity = "critical" if cpu >= CPU_CRITICAL else "warning"
+        findings.append(
+            Finding(
+                severity=severity,
+                title="%s が CPU を %.1f%% 消費しています" % (command, cpu),
+                evidence="PID %d / %.1f%% / メモリ %s"
+                % (proc["pid"], cpu, proc.get("mem", "不明")),
+                why=(
+                    "他のプロセスから CPU 時間を奪い、システム全体の応答を"
+                    "遅くします。ファンの回転や発熱の原因にもなります"
+                ),
+                action_cmd="sample %d 10 -file /tmp/diag-sample-%d.txt"
+                % (proc["pid"], proc["pid"]),
+                action_expect=(
+                    "10 秒間スタックを採取し /tmp に保存します。"
+                    "プロセスを終了させずに、何をして CPU を使っているか"
+                    "(ネットワーク待ち / ディスク I/O / 無限ループ) を確認できます。"
+                    "終了させる場合は kill %d です" % proc["pid"]
+                ),
+            )
+        )
+
+
+def _analyze_memory(data, findings):
+    # type: (Dict[str, Any], List[Finding]) -> None
+    mem = data["memory"]
+    if mem.get("swapouts", 0) > SWAPOUT_WARNING:
+        findings.append(
+            Finding(
+                severity="warning",
+                title="スワップアウトが %d 回発生しています" % mem["swapouts"],
+                evidence="swapouts=%d / swapins=%d"
+                % (mem["swapouts"], mem.get("swapins", 0)),
+                why=(
+                    "物理メモリが不足し、ディスクへの退避が起きています。"
+                    "ディスクはメモリより桁違いに遅いため、体感速度が大きく落ちます"
+                ),
+                action_cmd="ps aux -m | head -10",
+                action_expect=(
+                    "メモリ使用量の多い順にプロセスを表示します。"
+                    "不要なものを終了させると swap の発生が減ります"
+                ),
+            )
+        )
+
+
+def _analyze_storage(data, findings, home):
+    # type: (Dict[str, Any], List[Finding], str) -> None
+    storage = data["storage"]
+
+    for vol in storage.get("volumes", []):
+        # Amendment A3: skip pseudo/ephemeral filesystems that are full by
+        # design and cannot be acted on (devfs, CoreSimulator, temp mounts).
+        if not _is_reportable_volume(vol):
+            continue
+
+        pct = vol["capacity_percent"]
+        if pct < DISK_WARNING_PERCENT:
+            continue
+        severity = "critical" if pct >= DISK_CRITICAL_PERCENT else "warning"
+        findings.append(
+            Finding(
+                severity=severity,
+                title="%s の使用率が %d%% です" % (vol["mounted_on"], pct),
+                evidence="空き %.1f GB / 全体 %.1f GB"
+                % (vol["available_bytes"] / GB, vol["total_bytes"] / GB),
+                why=(
+                    "空き容量が少ないと、仮想メモリの退避先やアプリの一時ファイルが"
+                    "確保できず、動作が不安定になったり極端に遅くなります"
+                ),
+                action_cmd="du -sh %s/* | sort -rh | head -20" % vol["mounted_on"].rstrip("/"),
+                action_expect=(
+                    "直下のディレクトリを容量順に表示します。"
+                    "どこが容量を食っているか特定できます"
+                ),
+            )
+        )
+
+    for snap in storage.get("snapshots", []):
+        stamp = snap.replace("com.apple.TimeMachine.", "").replace(".local", "")
+        findings.append(
+            Finding(
+                severity="warning",
+                title="Time Machine のローカルスナップショットが存在します",
+                evidence=snap,
+                why=(
+                    "ローカルスナップショットはディスク容量を占有します。"
+                    "空き容量が逼迫している場合、削除で大きく回復することがあります"
+                ),
+                action_cmd="sudo tmutil deletelocalsnapshots %s" % stamp,
+                action_expect=(
+                    "このスナップショット 1 件を削除し、占有していた容量を解放します。"
+                    "外部ディスクへの Time Machine バックアップには影響しません"
+                ),
+            )
+        )
+
+    home_rstripped = home.rstrip("/")
+    reported = 0
+    for d in storage.get("dirs", []):
+        if reported >= 5:
+            break
+        # Amendment A4(a): du always emits the parent total as its own
+        # largest entry. Reporting the home directory itself is true but
+        # useless, and it crowds out the real offenders.
+        if d["path"].rstrip("/") == home_rstripped:
+            continue
+        if d["bytes"] < DIR_WARNING_BYTES:
+            continue
+        findings.append(
+            Finding(
+                severity="info",
+                title="%s が %.1f GB を占有しています" % (d["path"], d["bytes"] / GB),
+                evidence="%.1f GB" % (d["bytes"] / GB),
+                why="大容量ディレクトリは空き容量逼迫の主因になります",
+                action_cmd="du -sh %s/* | sort -rh | head -20" % d["path"],
+                action_expect=(
+                    "このディレクトリの内訳を容量順に表示します。"
+                    "削除してよいものを判断する材料になります"
+                ),
+            )
+        )
+        reported += 1
+
+
+def _analyze_thermal(data, findings):
+    # type: (Dict[str, Any], List[Finding]) -> None
+    thermal = data["thermal"]
+    limit = thermal.get("cpu_speed_limit", 100)
+    if limit >= 100:
+        return
+    findings.append(
+        Finding(
+            severity="critical",
+            title="CPU が %d%% に制限されています (サーマルスロットリング)" % limit,
+            evidence="CPU_Speed_Limit = %d" % limit,
+            why=(
+                "熱によって CPU の動作速度が意図的に落とされています。"
+                "この状態では何をしても遅く、他の対処の効果も見えにくくなります"
+            ),
+            action_cmd="pmset -g therm",
+            action_expect=(
+                "現在の熱状態を表示します。通気口の清掃、高負荷プロセスの終了、"
+                "涼しい場所への移動で回復します"
+            ),
+        )
+    )
+
+
+def _analyze_agents(data, findings):
+    # type: (Dict[str, Any], List[Finding]) -> None
+    # Amendment A4(b): a nonzero status on a service that IS currently
+    # running (pid set) is macOS's normal record of a previous sleep/wake
+    # kill, not an ongoing failure. Only consider services that are not
+    # running, and never emit more than AGENT_FINDING_LIMIT findings.
+    not_running = [
+        svc for svc in data["agents"].get("failing", [])
+        if svc.get("pid") is None
+    ]
+    if not not_running:
+        return
+
+    total = len(not_running)
+    to_report = not_running[:AGENT_FINDING_LIMIT]
+    for i, svc in enumerate(to_report):
+        evidence = "終了コード %d" % svc["status"]
+        is_last_shown = i == len(to_report) - 1
+        if is_last_shown and total > AGENT_FINDING_LIMIT:
+            evidence += " (他に %d 件、計 %d 件が停止中で異常終了しています)" % (
+                total - AGENT_FINDING_LIMIT,
+                total,
+            )
+        findings.append(
+            Finding(
+                severity="info",
+                title="%s が異常終了しています" % svc["label"],
+                evidence=evidence,
+                why=(
+                    "常駐サービスが起動しておらず、かつ異常終了コードを"
+                    "記録しています。スリープ復帰時のものではなく、"
+                    "現在も停止したままである可能性があります"
+                ),
+                action_cmd="launchctl print gui/$(id -u)/%s" % svc["label"],
+                action_expect=(
+                    "このサービスの詳細な状態と最後の終了理由を表示します。"
+                    "不要なら launchctl bootout で停止できます"
+                ),
+            )
+        )
+
+
+def analyze(data, home=os.path.expanduser("~")):
+    # type: (Dict[str, Any], str) -> List[Finding]
+    """収集データから所見を生成し、重大度順に返す。"""
+    findings = []  # type: List[Finding]
+    _analyze_budget(data, findings)
+    _analyze_cpu(data, findings)
+    _analyze_memory(data, findings)
+    _analyze_storage(data, findings, home)
+    _analyze_thermal(data, findings)
+    _analyze_agents(data, findings)
+    return sort_findings(findings)
