@@ -114,7 +114,37 @@ dotfiles/
 │       ├── skhd/
 │       └── yabai/
 └── bin/                 # Custom scripts
+    ├── config           # Open dotfiles config and reload
+    ├── diag             # Diagnose mac performance degradation
+    ├── dotfiles-link    # Re-link bin/ commands to ~/.local/bin
+    └── lib/diag/        # diag implementation (python3)
 ```
+
+Commands in `bin/` are symlinked into `~/.local/bin` by `install.d/60-bin.sh`.
+The repository holds the real files, so `git pull` takes effect immediately.
+Existing real files in `~/.local/bin` are never overwritten.
+
+## Commands
+
+### diag
+
+Diagnoses what is degrading this mac's performance and opens a report in the
+browser. Collects CPU, memory, storage, thermal, and launchd data, then ranks
+the findings by severity and pairs each with a suggested command and the effect
+to expect from it.
+
+```bash
+diag           # Run a full diagnosis and open the report
+diag --show    # Reopen the cached report without re-running
+diag --json    # Emit the findings as JSON on stdout
+diag --tty     # Print a summary to the terminal
+```
+
+A full run takes about two minutes (600 second ceiling; exceeding it is itself
+reported as a symptom). Only the newest report is kept, at `~/.cache/diag/`.
+
+`diag` never changes anything on the machine — it prints commands for you to
+review and run yourself.
 
 ## Configuration Details
 
