@@ -44,6 +44,21 @@ def _is_reportable_volume(vol):
     return False
 
 
+def _is_descendant_of(path, ancestor):
+    # type: (str, str) -> bool
+    """path が ancestor の子孫かどうかをパス構成要素の境界で判定する。
+
+    "/Users/a/Lib" は "/Users/a/Library" の祖先ではない (bare startswith だと
+    誤判定する)。
+    """
+    return path.startswith(ancestor + os.path.sep)
+
+
+def _is_descendant_of_any(path, ancestors):
+    # type: (str, List[str]) -> bool
+    return any(_is_descendant_of(path, ancestor) for ancestor in ancestors)
+
+
 def _analyze_budget(data, findings):
     # type: (Dict[str, Any], List[Finding]) -> None
     if not data.get("budget_exceeded"):
@@ -205,6 +220,7 @@ def _analyze_storage(data, findings, home):
 
     home_rstripped = home.rstrip("/")
     reported = 0
+    emitted_paths = []  # type: List[str]
     for d in storage.get("dirs", []):
         if reported >= 5:
             break
@@ -214,6 +230,15 @@ def _analyze_storage(data, findings, home):
         if d["path"].rstrip("/") == home_rstripped:
             continue
         if d["bytes"] < DIR_WARNING_BYTES:
+            continue
+        # du -d 2 emits both depth levels, so a child directory's total is
+        # already included in its parent's total. Once a parent has been
+        # reported, skip any descendant of it to avoid restating the same
+        # bytes twice. Use a component-boundary check (not bare startswith)
+        # so "/Users/a/Lib" is not treated as an ancestor of
+        # "/Users/a/Library".
+        path_rstripped = d["path"].rstrip("/")
+        if _is_descendant_of_any(path_rstripped, emitted_paths):
             continue
         findings.append(
             Finding(
@@ -228,6 +253,7 @@ def _analyze_storage(data, findings, home):
                 ),
             )
         )
+        emitted_paths.append(path_rstripped)
         reported += 1
 
 

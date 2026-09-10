@@ -182,6 +182,36 @@ class TestAnalyzeStorage(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertIn(home + "/Library", findings[0].title)
 
+    def test_nested_dir_under_reported_parent_is_skipped(self):
+        data = empty_data()
+        data["storage"]["dirs"] = [
+            {"path": "/Users/test/Parallels", "bytes": 53 * 1024 ** 3},
+            {"path": "/Users/test/Parallels/Windows 11.pvm", "bytes": 53 * 1024 ** 3},
+        ]
+        findings = analyze(data, home="/Users/test")
+        titles = [f.title for f in findings]
+        self.assertEqual(len(titles), 1)
+        self.assertIn("/Users/test/Parallels", titles[0])
+        self.assertNotIn("Windows 11.pvm", titles[0])
+
+    def test_sibling_dirs_are_both_reported(self):
+        data = empty_data()
+        data["storage"]["dirs"] = [
+            {"path": "/Users/test/Library", "bytes": 89 * 1024 ** 3},
+            {"path": "/Users/test/Parallels", "bytes": 53 * 1024 ** 3},
+        ]
+        findings = analyze(data, home="/Users/test")
+        self.assertEqual(len(findings), 2)
+
+    def test_prefix_lookalike_is_not_treated_as_child(self):
+        data = empty_data()
+        data["storage"]["dirs"] = [
+            {"path": "/Users/test/Lib", "bytes": 40 * 1024 ** 3},
+            {"path": "/Users/test/Library", "bytes": 30 * 1024 ** 3},
+        ]
+        findings = analyze(data, home="/Users/test")
+        self.assertEqual(len(findings), 2)
+
 
 class TestAnalyzeThermal(unittest.TestCase):
     def test_throttling_is_critical(self):
