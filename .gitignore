@@ -6,3 +6,6 @@ config/nvim/.config/nvim/plugin/packer_compiled.lua
 config/claude/.claude/settings.json
 config/wezterm/.config/wezterm/local.lua
 config/macos/karabiner/.config/karabiner/automatic_backups/
+__pycache__/
+*.pyc
+.superpowers/
