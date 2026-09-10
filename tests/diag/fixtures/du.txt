@@ -1,0 +1,4 @@
+12582912	/Users/test/Library/Caches
+4194304	/Users/test/Downloads
+2097152	/Users/test/Documents
+1048576	/Users/test
