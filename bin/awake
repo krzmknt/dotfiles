@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# awake — keep the Mac running with the lid closed (pmset disablesleep),
+# with the screen turned off while the lid is closed.
+#   awake on       never sleep, even with the lid closed; screen off when closed
+#   awake off      normal sleep again
+#   awake          toggle
+#   awake status   show the current state
+set -euo pipefail
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/awake"
+PID_FILE="$STATE_DIR/lidwatch.pid"
+
+state() { pmset -g | awk '/SleepDisabled/ {print $2}'; }
+lid_closed() { [[ "$(ioreg -r -k AppleClamshellState -d 4)" == *"\"AppleClamshellState\" = Yes"* ]]; }
+
+# Display names sit at 8 spaces of indent; the built-in one says "Internal"
+external_display() {
+  system_profiler SPDisplaysDataType 2>/dev/null |
+    awk '/^        [^ ].*:$/ { n++ } /Connection Type: Internal/ { i++ } END { exit !(n - i > 0) }'
+}
+
+watcher_running() {
+  [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+}
+
+# Turns the screen off as the lid closes, and again every 10s while it stays
+# closed (a notification or wake event can light it back up). With an external
+# display connected (clamshell mode) the screens are left alone.
+lid_watch() {
+  local was_closed=0 tick=0 clamshell=0 log="$STATE_DIR/lidwatch.log"
+  while true; do
+    if lid_closed; then
+      if [[ $was_closed == 0 || $tick -ge 5 ]]; then
+        if external_display; then
+          [[ $clamshell == 0 ]] && echo "$(date +%T) closed with external display -> leave screens on" >>"$log"
+          clamshell=1
+        else
+          echo "$(date +%T) closed -> displaysleepnow: $(pmset displaysleepnow 2>&1; echo rc=$?)" >>"$log"
+          clamshell=0
+        fi
+        tick=0
+      fi
+      was_closed=1
+      tick=$((tick + 1))
+    else
+      [[ $was_closed == 1 ]] && echo "$(date +%T) opened" >>"$log"
+      was_closed=0
+      clamshell=0
+      tick=0
+    fi
+    sleep 2
+  done
+}
+
+start_watcher() {
+  watcher_running && return
+  mkdir -p "$STATE_DIR"
+  nohup "$0" __lidwatch >/dev/null 2>&1 &
+  echo $! >"$PID_FILE"
+  disown
+}
+
+stop_watcher() {
+  if watcher_running; then kill "$(cat "$PID_FILE")" 2>/dev/null || true; fi
+  rm -f "$PID_FILE"
+}
+
+show() {
+  if [[ "$(state)" == "1" ]]; then
+    if watcher_running; then
+      echo "awake: ON  (lid closed: keeps running, screen off unless an external display is connected)"
+    else
+      echo "awake: ON  (lid closed: keeps running; screen watcher NOT running — run 'awake on')"
+    fi
+  else
+    echo "awake: OFF (normal sleep)"
+  fi
+  pmset -g batt | sed -n '2p' | sed 's/^ *-InternalBattery-[0-9]* *(id=[0-9]*)[[:space:]]*/battery: /'
+}
+
+on() {
+  [[ "$(state)" == "1" ]] || sudo pmset -a disablesleep 1
+  start_watcher
+  show
+}
+
+off() {
+  stop_watcher
+  [[ "$(state)" == "0" ]] || sudo pmset -a disablesleep 0
+  show
+}
+
+case "${1:-toggle}" in
+  on) on ;;
+  off) off ;;
+  status) show ;;
+  toggle) if [[ "$(state)" == "1" ]]; then off; else on; fi ;;
+  __lidwatch) lid_watch ;;
+  *) echo "usage: awake [on|off|status]" >&2; exit 2 ;;
+esac

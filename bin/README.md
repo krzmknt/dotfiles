@@ -26,6 +26,7 @@ Ensure `~/.local/bin` is on your PATH.
 
 | Command         | Description                          |
 | --------------- | ------------------------------------- |
+| `awake`         | Keep the Mac running with the lid closed |
 | `config`        | Open dotfiles config and reload      |
 | `diag`          | Diagnose mac performance degradation |
 | `dotfiles-link` | Re-link bin/ commands to ~/.local/bin |
