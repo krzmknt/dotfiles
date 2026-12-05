@@ -68,6 +68,37 @@ config.keys = {
 	},
 }
 
+-- CTRL+SHIFT+H/L: move current tmux window left/right (sends C-q, then C-h or >)
+-- Sent as one string: mixing SendKey and SendString can deliver them out of order.
+for key, dir in pairs({ h = "\x08", l = ">" }) do
+	table.insert(config.keys, {
+		key = key,
+		mods = "CTRL|SHIFT",
+		action = act.SendString("\x11" .. dir),
+	})
+end
+
+-- CMD+SHIFT+J/K: switch to previous/next tmux session (sends C-q, then ( or ))
+for key, dir in pairs({ j = "(", k = ")" }) do
+	table.insert(config.keys, {
+		key = key,
+		mods = "CMD|SHIFT",
+		action = act.SendString("\x11" .. dir),
+	})
+end
+
+-- CMD+1..9: select tmux window N (sends tmux prefix C-q, then N)
+for i = 1, 9 do
+	table.insert(config.keys, {
+		key = tostring(i),
+		mods = "CMD",
+		action = act.Multiple({
+			act.SendKey({ key = "q", mods = "CTRL" }),
+			act.SendKey({ key = tostring(i) }),
+		}),
+	})
+end
+
 -----------------------------
 -- background
 -----------------------------
