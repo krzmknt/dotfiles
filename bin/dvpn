@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+# dvpn — PacketiX Desktop VPN through CrossOver, with Windows App as the viewer.
+#   dvpn up       start Desktop VPN Client, sign in, open Windows App on the tunnel
+#   dvpn down     close the tunnel (the client stays, hidden, for a quick next up)
+#   dvpn quit     close the tunnel and quit Desktop VPN Client
+#   dvpn status   show whether the tunnel is up
+#
+# Desktop VPN Client keeps its tunnel open only while the mstsc.exe it started is
+# running, and an mstsc that loses the remote PC to another connection quits.
+# DVPN_MODE picks how dvpn keeps that mstsc alive while Windows App is in use:
+#   freeze (default)  stop mstsc (SIGSTOP) the moment it starts, before it
+#                     connects: it stays alive, never draws, never competes
+#   login             let mstsc connect and sign in on it, then let Windows App
+#                     take the session over; mstsc stays on its "another
+#                     connection" notice
+# Either way the mstsc is left hidden until `dvpn down`; do not close it.
+#
+# Passwords come from the login keychain:
+#   security add-generic-password -s desktop-vpn -a <PC-ID> -w           Desktop VPN
+#   security add-generic-password -s desktop-vpn-windows -a <user> -w    Windows (login mode)
+# Windows App needs a saved device for 127.0.0.1:3500 (DVPN_DEVICE) with the
+# Windows account saved in it.
+set -euo pipefail
+
+BOTTLE="${DVPN_BOTTLE:-DeskClient}"
+CLIENT_WIN='Y:\Documents\DesktopVPN\DeskClient.exe'
+WINE=/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dvpn"
+KEYCHAIN_SERVICE=desktop-vpn
+KEYCHAIN_SERVICE_WINDOWS=desktop-vpn-windows
+DEVICE="${DVPN_DEVICE:-127.0.0.1:3500}"
+CLIENT_PROC=DeskClient.exe
+MSTSC_PROC=mstsc.exe
+
+die() { echo "dvpn: $*" >&2; exit 1; }
+START=$EPOCHREALTIME
+# DVPN_DEBUG=1: print how long each step took
+step() { [[ -n "${DVPN_DEBUG:-}" ]] && printf 'dvpn: %5.1fs %s\n' "$(bc <<<"$EPOCHREALTIME - $START")" "$*" >&2 || true; }
+client_pids() { pgrep -f 'DeskClient\.exe' || true; }
+mstsc_pid() { pgrep -f '^C:.*mstsc\.exe /v:' | head -1 || true; }
+
+# The local port the client handed to mstsc (/v:<name>:<port>)
+tunnel_port() {
+  local pid
+  pid="$(mstsc_pid)"
+  [[ -n "$pid" ]] || return 1
+  ps -o args= -p "$pid" | sed -nE 's/.*\/v:[^ ]*:([0-9]+).*/\1/p'
+}
+
+tunnel_up() {
+  local port
+  port="$(tunnel_port)" && [[ -n "$port" ]] &&
+    lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+# mstsc has reached the remote PC through the tunnel
+mstsc_connected() {
+  local port
+  port="$(tunnel_port)" && [[ -n "$port" ]] &&
+    lsof -nP -a -p "$(mstsc_pid)" -iTCP:"$port" -sTCP:ESTABLISHED >/dev/null 2>&1
+}
+
+wait_for() { # seconds, command...
+  local deadline=$((SECONDS + $1)); shift
+  until "$@"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.2
+  done
+}
+
+# Waits (up to the timeout) for the named window, brings it forward, switches
+# the input source to ASCII (英数), presses Escape first when asked (to clear a
+# sign-in field), and types $DVPN_TYPE (if any) followed by Return. Waiting
+# inside one osascript run polls far faster than starting osascript per check.
+type_into() { # process name, window name prefix ("" for its first window), [esc], [timeout s]
+  osascript - "$1" "$2" "${3:-}" "${4:-30}" <<'EOF'
+on run argv
+  set txt to system attribute "DVPN_TYPE"
+  set prefix to item 2 of argv
+  set deadline to (current date) + (item 4 of argv as integer)
+  tell application "System Events"
+    set w to missing value
+    repeat while w is missing value
+      try
+        tell process (item 1 of argv)
+          -- `whose name starts with ""` matches nothing, so "" means window 1
+          if prefix is "" then
+            set w to window 1
+          else
+            set w to first window whose name starts with prefix
+          end if
+        end tell
+      end try
+      if w is missing value then
+        if (current date) > deadline then error "window \"" & prefix & "\" did not appear"
+        delay 0.1
+      end if
+    end repeat
+    -- Keys go to whichever app is in front, so make sure it is this one
+    -- (a hidden app takes a moment to come back) before typing anything.
+    tell process (item 1 of argv)
+      set visible to true
+      set frontmost to true
+    end tell
+    perform action "AXRaise" of w
+    set deadline to (current date) + 5
+    repeat until frontmost of process (item 1 of argv)
+      if (current date) > deadline then error (item 1 of argv) & " did not come to the front"
+      delay 0.05
+    end repeat
+    delay 0.15
+    key code 102
+    if (item 3 of argv) is "esc" then
+      key code 53
+      delay 1
+    end if
+    if txt is not "" then keystroke txt
+    key code 36
+  end tell
+end run
+EOF
+}
+
+keychain_password() { # service
+  security find-generic-password -s "$1" -w 2>/dev/null ||
+    die "no password in the keychain: security add-generic-password -s $1 -a <account> -w"
+}
+
+# A stopped (frozen) mstsc cannot answer System Events, which would then wait
+# for minutes, so it is never asked to hide.
+mstsc_stopped() { [[ "$(ps -o state= -p "$(mstsc_pid)" 2>/dev/null)" == T* ]]; }
+hide_mstsc() { mstsc_stopped || hide "$MSTSC_PROC"; }
+
+hide() { # process name
+  osascript - "$1" >/dev/null 2>&1 <<'EOF' || true
+on run argv
+  tell application "System Events" to set visible of process (item 1 of argv) to false
+end run
+EOF
+}
+
+# Opens the saved device in Windows App, which signs in with the account saved
+# there (an .rdp file would ask to trust it every time and carry no password).
+# The device tile is found by its accessibility description.
+open_viewer() {
+  tunnel_up || die "the tunnel is not up"
+  open -a "Windows App"
+  osascript - "$DEVICE" <<'EOF' || die "no saved device \"$DEVICE\" in Windows App"
+on run argv
+  tell application "System Events" to tell process "Windows App"
+    set frontmost to true
+    repeat 20 times
+      repeat with w in windows
+        -- index the list: `description of e as text` on a `repeat with e in`
+        -- reference coerces e itself and silently never matches
+        set els to entire contents of w
+        repeat with i from 1 to count of els
+          set e to item i of els
+          set d to ""
+          try
+            set d to description of e
+          end try
+          if d is (item 1 of argv) then
+            -- pressing the tile selects it; Connections > Connect opens it
+            perform action "AXPress" of e
+            delay 0.3
+            set mi to menu item "Connect" of menu 1 of menu bar item "Connections" of menu bar 1
+            if enabled of mi then click mi
+            return
+          end if
+        end repeat
+      end repeat
+      delay 0.5
+    end repeat
+    error "not found"
+  end tell
+end run
+EOF
+}
+
+cmd_up() {
+  if tunnel_up; then
+    echo "tunnel already up on 127.0.0.1:$(tunnel_port)"
+    hide_mstsc
+    open_viewer
+    return
+  fi
+  [[ -x "$WINE" ]] || die "CrossOver not found"
+  local pc pw
+  pc="$(security find-generic-password -s "$KEYCHAIN_SERVICE" 2>/dev/null | sed -nE 's/.*"acct"<blob>="(.*)"/\1/p')"
+  pw="$(keychain_password "$KEYCHAIN_SERVICE")"
+  local mode="${DVPN_MODE:-freeze}"
+  [[ "$mode" == login ]] && keychain_password "$KEYCHAIN_SERVICE_WINDOWS" >/dev/null
+
+  if [[ -z "$(client_pids)" ]]; then
+    nohup "$WINE" --bottle "$BOTTLE" "$CLIENT_WIN" >/dev/null 2>&1 &
+    disown
+  fi
+  step "client running"
+  # 接続 (the PC ID, $pc, comes from the client's history)
+  DVPN_TYPE="" type_into "$CLIENT_PROC" "Desktop VPN クライアント" "" 60 >/dev/null ||
+    die "the client window did not appear"
+  step "pressed 接続"
+  DVPN_TYPE="$pw" type_into "$CLIENT_PROC" "Desktop VPN サーバーへの接続" "" 30 >/dev/null ||
+    die "the password prompt did not appear (PC ID: $pc)"
+  unset pw
+  step "entered the password"
+
+  if [[ "$mode" == freeze ]]; then
+    freeze_mstsc
+  else
+    login_mstsc
+  fi
+  [[ "${DVPN_HIDE_MSTSC:-1}" == 1 ]] && hide_mstsc
+  step "tunnel up"
+  echo "tunnel up on 127.0.0.1:$(tunnel_port)"
+  open_viewer
+  step "opened Windows App"
+}
+
+# Catches mstsc as soon as the client starts it and stops it there
+freeze_mstsc() {
+  local pid="" deadline=$((SECONDS + 60))
+  until pid="$(mstsc_pid)" && [[ -n "$pid" ]]; do
+    ((SECONDS < deadline)) || die "the client did not start mstsc"
+    sleep 0.1
+  done
+  kill -STOP "$pid"
+  step "stopped mstsc"
+  mstsc_connected && echo "dvpn: mstsc had already connected before it was stopped" >&2
+  [[ -n "${DVPN_DEBUG:-}" ]] && trace &
+  wait_for 60 tunnel_up || die "the tunnel did not come up"
+  hide "$CLIENT_PROC"
+}
+
+login_mstsc() {
+  local pw
+  wait_for 60 tunnel_up || die "the tunnel did not come up"
+  hide "$CLIENT_PROC"
+  # Let mstsc take its connection first, so that Windows App, signing in after
+  # it, is the one that keeps the session.
+  wait_for 30 mstsc_connected || die "mstsc did not connect through the tunnel"
+  [[ -n "${DVPN_DEBUG:-}" ]] && trace &
+  # Sign in on mstsc once the Windows sign-in screen has come through the relay
+  sleep "${DVPN_LOGON_WAIT:-10}"
+  pw="$(keychain_password "$KEYCHAIN_SERVICE_WINDOWS")"
+  DVPN_TYPE="$pw" type_into "$MSTSC_PROC" "" esc
+  unset pw
+  sleep "${DVPN_SESSION_WAIT:-10}"
+  mstsc_connected || die "mstsc dropped its connection while signing in"
+}
+
+# DVPN_DEBUG=1: for two minutes, log twice a second who is connected to the
+# tunnel, to see what happens when Windows App signs in.
+trace() {
+  local log="$STATE_DIR/trace.log" port i
+  mkdir -p "$STATE_DIR"
+  port="$(tunnel_port)"
+  echo "== $(date +%T) trace port=$port" >>"$log"
+  for ((i = 0; i < 240; i++)); do
+    {
+      printf '%s mstsc=%s client=%s conns=' "$(date +%T)" "$(mstsc_pid)" "$(client_pids | tr '\n' ' ')"
+      lsof -nP -iTCP:"$port" -sTCP:ESTABLISHED 2>/dev/null | awk 'NR>1 {printf "%s:%s ", $1, $9}'
+      echo
+    } >>"$log"
+    sleep 0.5
+  done
+}
+
+# Ending mstsc makes the client drop the tunnel and go back to its first window
+cmd_down() {
+  local p
+  p="$(mstsc_pid)"; [[ -n "$p" ]] && kill -CONT "$p" && kill "$p"
+  hide "$CLIENT_PROC"
+  echo "tunnel closed"
+}
+
+cmd_quit() {
+  local p
+  p="$(mstsc_pid)"; [[ -n "$p" ]] && kill -CONT "$p" && kill "$p"
+  p="$(client_pids)"; [[ -n "$p" ]] && kill $p
+  echo "tunnel closed, client quit"
+}
+
+cmd_status() {
+  if tunnel_up; then echo "up on 127.0.0.1:$(tunnel_port)"; else echo "down"; fi
+}
+
+case "${1:-}" in
+  up) cmd_up ;;
+  down) cmd_down ;;
+  quit) cmd_quit ;;
+  status) cmd_status ;;
+  *) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
