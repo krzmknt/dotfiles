@@ -259,6 +259,11 @@ unfunction _zsh_plugin
 
 # >>> aws-profile-selector start >>>
 awsps() {
+  if (( ! $+commands[aws-profile-selector] )); then
+    echo "awsps: aws-profile-selector is not installed (./install --only tools, or: npm install -g aws-profile-selector)" >&2
+    return 1
+  fi
+  local tmp prof
   tmp=$(mktemp)
   aws-profile-selector "$@" --out "$tmp" || { rm -f "$tmp"; return; }
   prof=$(<"$tmp"); rm -f "$tmp"

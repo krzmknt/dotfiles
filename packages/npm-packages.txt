@@ -2,3 +2,5 @@
 # (on macOS most come from packages/Brewfile).
 # One per line: package, or package:command when the binary has another name.
 
+
+aws-profile-selector    # awsps in .zshrc
