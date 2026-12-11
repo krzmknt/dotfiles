@@ -11,7 +11,7 @@
         "--context",
         "ide-assistant",
         "--project",
-        "/Users/krzmknt/ghq/github.com/krzmknt/dotfiles"
+        "."
       ],
       "env": {}
     }

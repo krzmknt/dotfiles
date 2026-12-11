@@ -1,8 +1,8 @@
-"""収集データに閾値を当てて Finding を生成する。
+"""Applies thresholds to the collected data and produces Findings.
 
-閾値の知識を持つ唯一の場所。collector は判定しない。
-このモジュールは文字列を組み立てるだけで、何も実行しない
-(subprocess も kill も rm もしない)。
+This is the only place that knows the thresholds; collectors make no
+judgements. This module only builds strings and never executes anything
+(no subprocess, no kill, no rm).
 """
 
 import os
@@ -33,9 +33,9 @@ RECLAIMABLE_CATALOG = [
     {
         "rel_path": "Library/Developer/Xcode/iOS DeviceSupport",
         "cause": (
-            "実機を Xcode に接続するたびに、その iOS バージョンのシンボルが"
-            "保存されます。過去のバージョン分は再接続すれば再生成されるので"
-            "削除してよいです"
+            "Xcode saves debug symbols for the iOS version of every physical "
+            "device you connect. Symbols for old versions are regenerated if "
+            "you reconnect such a device, so they are safe to delete"
         ),
         "cmd": "rm -rf %s",
         "regenerates": True,
@@ -43,34 +43,35 @@ RECLAIMABLE_CATALOG = [
     {
         "rel_path": "Library/Developer/Xcode/watchOS DeviceSupport",
         "cause": (
-            "実機の watchOS を Xcode に接続するたびに、そのバージョンの"
-            "シンボルが保存されます。過去のバージョン分は再接続すれば"
-            "再生成されるので削除してよいです"
+            "Xcode saves debug symbols for the watchOS version of every "
+            "physical device you connect. Symbols for old versions are "
+            "regenerated if you reconnect such a device, so they are safe to "
+            "delete"
         ),
         "cmd": "rm -rf %s",
         "regenerates": True,
     },
     {
         "rel_path": "Library/Developer/Xcode/DerivedData",
-        "cause": "Xcode のビルド中間生成物です",
+        "cause": "Intermediate build products from Xcode",
         "cmd": "rm -rf %s",
         "regenerates": True,
-        "regen_note": "削除すると次回ビルドが遅くなるだけで、内容は再生成されます",
+        "regen_note": "The next build will be slower, but everything is regenerated",
     },
     {
         "rel_path": "Library/Developer/Xcode/Archives",
-        "cause": "Xcode の Organizer に残った過去のビルドアーカイブです",
+        "cause": "Old build archives kept in the Xcode Organizer",
         "cmd": "rm -rf %s",
         "regenerates": False,
-        "regen_note": "配布済みのアーカイブは削除してよいですが、再生成はできません",
+        "regen_note": "Archives you have already distributed are safe to delete, but they cannot be regenerated",
     },
     {
         "rel_path": "Library/Developer/CoreSimulator/Devices",
         "cause": (
-            "iOS/watchOS シミュレータの各デバイス (ランタイムごと) の実体です。"
-            "使わなくなったランタイムやデバイスが溜まると肥大化します。"
-            "Xcode の 設定 > Platforms からランタイムごと削除するか、"
-            "xcrun simctl delete <device-id> で個別のデバイスを削除できます"
+            "Data for each iOS/watchOS simulator device (per runtime). It "
+            "grows as unused runtimes and devices pile up. Remove whole "
+            "runtimes in Xcode > Settings > Platforms, or individual devices "
+            "with xcrun simctl delete <device-id>"
         ),
         "cmd": "xcrun simctl delete unavailable",
         "regenerates": True,
@@ -82,34 +83,33 @@ RECLAIMABLE_CATALOG = [
         # effect instead. See _analyze_reclaimable's overpromise guard,
         # which requires every catalog entry's expect text to be accurate.
         "expect_override": (
-            "既にアンインストールしたランタイムに属すデバイスがあれば、"
-            "その分だけ解放します。全てのランタイムが現役の場合は 0 バイトです。"
-            "実際にどれだけ解放されるかは実行前には分かりません。"
-            "特定のランタイムやデバイスを狙って消したい場合は、"
-            "Xcode の 設定 > Platforms、または "
-            "xcrun simctl delete <device-id> を使ってください"
+            "Frees only the devices whose runtime has already been "
+            "uninstalled; if every runtime is still installed, it frees 0 "
+            "bytes. How much is freed cannot be known before running it. To "
+            "remove a specific runtime or device, use Xcode > Settings > "
+            "Platforms or xcrun simctl delete <device-id>"
         ),
     },
     {
         "rel_path": "Library/Caches",
-        "cause": "各アプリのキャッシュです",
+        "cause": "Caches written by individual apps",
         "cmd": "rm -rf %s/*",
         "regenerates": True,
-        "regen_note": "削除しても各アプリが必要に応じて再生成します",
+        "regen_note": "Apps regenerate their caches as needed",
     },
     {
         "rel_path": ".npm",
-        "cause": "npm がパッケージ取得時に保存するダウンロードキャッシュです",
+        "cause": "npm's download cache of fetched packages",
         "cmd": "npm cache clean --force",
         "regenerates": True,
-        "regen_note": "削除しても次回インストール時に再取得されるだけです",
+        "regen_note": "Packages are simply downloaded again on the next install",
     },
     {
         "rel_path": "Library/Logs",
-        "cause": "各アプリが書き出したログファイルです",
+        "cause": "Log files written by individual apps",
         "cmd": "rm -rf %s/*",
         "regenerates": True,
-        "regen_note": "削除しても動作に影響なく、必要なログは再度書き出されます",
+        "regen_note": "Deleting them does not affect anything; apps write new logs as needed",
     },
 ]  # type: List[Dict[str, Any]]
 
@@ -141,10 +141,10 @@ def _is_reportable_volume(vol):
 
 def _is_descendant_of(path, ancestor):
     # type: (str, str) -> bool
-    """path が ancestor の子孫かどうかをパス構成要素の境界で判定する。
+    """Return whether path is a descendant of ancestor, on path-component boundaries.
 
-    "/Users/a/Lib" は "/Users/a/Library" の祖先ではない (bare startswith だと
-    誤判定する)。
+    "/Users/a/Lib" is not an ancestor of "/Users/a/Library" (a bare
+    startswith would get this wrong).
     """
     return path.startswith(ancestor + os.path.sep)
 
@@ -158,21 +158,22 @@ def _analyze_budget(data, findings):
     # type: (Dict[str, Any], List[Finding]) -> None
     if not data.get("budget_exceeded"):
         return
-    phase = data.get("stalled_phase") or "不明"
+    phase = data.get("stalled_phase") or "unknown"
     findings.append(
         Finding(
             severity="critical",
-            title="計測自体が 600 秒を超えました。これ自体がシステム異常の兆候です",
-            evidence="停止フェーズ: %s" % phase,
+            title="The diagnosis itself took over 600 seconds, which is a sign of a system problem",
+            evidence="Stalled phase: %s" % phase,
             why=(
-                "通常この診断は 600 秒以内に完了します。超過は、"
-                "ディスク I/O の異常や launchd の不調でコマンドが応答していない"
-                "可能性を示します。以降の結果は部分的です"
+                "This diagnosis normally finishes within 600 seconds. Running "
+                "over suggests commands are hanging because of disk I/O "
+                "trouble or a misbehaving launchd. The remaining results are "
+                "partial"
             ),
             action_cmd="sudo fs_usage -w -f filesys | head -50",
             action_expect=(
-                "ファイルシステムへのアクセスをリアルタイムで表示します。"
-                "特定プロセスが I/O を占有していれば、そこに繰り返し現れます"
+                "Shows file system activity in real time. A process hogging "
+                "I/O will show up there repeatedly"
             ),
         )
     )
@@ -199,18 +200,19 @@ def _analyze_cpu(data, findings):
             findings.append(
                 Finding(
                     severity="warning",
-                    title="kernel_task が CPU を %.1f%% 消費しています" % cpu,
+                    title="kernel_task is using %.1f%% CPU" % cpu,
                     evidence="PID %s / %.1f%%" % (proc.get("pid"), cpu),
                     why=(
-                        "kernel_task はプロセスではなく、macOS が CPU が高温に"
-                        "なったときに意図的に CPU サイクルを吸収するための仕組みです。"
-                        "これは暴走プロセスではなく、発熱の症状です。"
-                        "サンプリングも終了もできません (PID 0)"
+                        "kernel_task is not a regular process: macOS uses it to "
+                        "deliberately soak up CPU cycles when the CPU runs hot. "
+                        "This is a symptom of heat, not a runaway process. It "
+                        "cannot be sampled or killed (PID 0)"
                     ),
                     action_cmd="pmset -g therm",
                     action_expect=(
-                        "現在の熱状態を表示します。対処は特定プロセスの終了ではなく、"
-                        "通気口の清掃や冷却など、冷やすことです"
+                        "Shows the current thermal state. The fix is cooling "
+                        "the Mac down (clean the vents, improve airflow), not "
+                        "terminating a process"
                     ),
                 )
             )
@@ -220,20 +222,20 @@ def _analyze_cpu(data, findings):
         findings.append(
             Finding(
                 severity=severity,
-                title="%s が CPU を %.1f%% 消費しています" % (command, cpu),
-                evidence="PID %d / %.1f%% / メモリ %s"
-                % (proc["pid"], cpu, proc.get("mem", "不明")),
+                title="%s is using %.1f%% CPU" % (command, cpu),
+                evidence="PID %d / %.1f%% / memory %s"
+                % (proc["pid"], cpu, proc.get("mem", "unknown")),
                 why=(
-                    "他のプロセスから CPU 時間を奪い、システム全体の応答を"
-                    "遅くします。ファンの回転や発熱の原因にもなります"
+                    "It takes CPU time away from other processes and slows "
+                    "down the whole system. It also causes fan noise and heat"
                 ),
                 action_cmd="sample %d 10 -file /tmp/diag-sample-%d.txt"
                 % (proc["pid"], proc["pid"]),
                 action_expect=(
-                    "10 秒間スタックを採取し /tmp に保存します。"
-                    "プロセスを終了させずに、何をして CPU を使っているか"
-                    "(ネットワーク待ち / ディスク I/O / 無限ループ) を確認できます。"
-                    "終了させる場合は kill %d です" % proc["pid"]
+                    "Samples its stacks for 10 seconds and saves them to "
+                    "/tmp. This shows what it is spending CPU on (waiting on "
+                    "the network / disk I/O / an infinite loop) without "
+                    "killing it. To kill it: kill %d" % proc["pid"]
                 ),
             )
         )
@@ -246,17 +248,18 @@ def _analyze_memory(data, findings):
         findings.append(
             Finding(
                 severity="warning",
-                title="スワップアウトが %d 回発生しています" % mem["swapouts"],
+                title="%d swap-outs have occurred" % mem["swapouts"],
                 evidence="swapouts=%d / swapins=%d"
                 % (mem["swapouts"], mem.get("swapins", 0)),
                 why=(
-                    "物理メモリが不足し、ディスクへの退避が起きています。"
-                    "ディスクはメモリより桁違いに遅いため、体感速度が大きく落ちます"
+                    "Physical memory is running short and pages are being "
+                    "moved to disk. Disk is orders of magnitude slower than "
+                    "memory, so everything feels much slower"
                 ),
                 action_cmd="ps aux -m | head -10",
                 action_expect=(
-                    "メモリ使用量の多い順にプロセスを表示します。"
-                    "不要なものを終了させると swap の発生が減ります"
+                    "Lists processes by memory usage, largest first. Quitting "
+                    "the ones you do not need reduces swapping"
                 ),
             )
         )
@@ -264,13 +267,13 @@ def _analyze_memory(data, findings):
 
 def _du_command_for_mount(mounted_on):
     # type: (str) -> str
-    """マウントポイントに対する du 提案コマンドを組み立てる。
+    """Build the suggested du command for a mount point.
 
-    ルートボリューム (/) は特別扱いする。`mounted_on.rstrip("/")` は "/" を
-    "" にしてしまい、`du -sh /*` (全ファイルシステム走査) を生成してしまう。
-    これは /System や全マウント済みシミュレータイメージまで舐めるため、
-    数分かかるうえ権限エラーで stderr が溢れる。ルートは深さ 1 に限定し、
-    権限エラーは捨てる。
+    The root volume (/) is special-cased. `mounted_on.rstrip("/")` turns "/"
+    into "", which would produce `du -sh /*` (a scan of every file system).
+    That walks /System and every mounted simulator image, takes minutes and
+    floods stderr with permission errors. For root, limit the depth to 1 and
+    discard permission errors.
     """
     if mounted_on == "/":
         return "du -sh -d 1 / 2>/dev/null | sort -rh | head -20"
@@ -280,16 +283,17 @@ def _du_command_for_mount(mounted_on):
 
 def _top_contributing_dirs(dirs, home):
     # type: (List[Dict[str, Any]], str) -> List[Dict[str, Any]]
-    """home 配下の、home 自身を除いた最大サイズのディレクトリを返す。
+    """Return the largest directories under home, excluding home itself.
 
-    Amendment A4(a) と同じ理由でホームディレクトリ自身は除外する
-    (du が必ず出す親合計であり、報告しても情報がない)。
+    The home directory itself is excluded for the same reason as Amendment
+    A4(a): it is the parent total du always prints and says nothing useful.
 
-    depth-3 drill-down により dirs には深い子孫まで含まれるため、
-    大きい方から選ぶだけだと親 (Parallels) とその子孫
-    (Parallels/Windows 11.pvm) が同じバイト数を二重に数えて別枠を占有して
-    しまう。dir findings と同じ _is_descendant_of_any による祖先抑制を
-    適用し、既に選んだディレクトリの子孫は候補から除く。
+    Because of the depth-3 drill-down, dirs includes deep descendants. Simply
+    picking the largest would let a parent (Parallels) and its descendant
+    (Parallels/Windows 11.pvm) count the same bytes twice and take two slots.
+    Apply the same ancestor suppression as the dir findings
+    (_is_descendant_of_any) and drop descendants of directories already
+    picked.
     """
     home_rstripped = home.rstrip("/")
     home_prefix = home_rstripped + os.path.sep
@@ -314,14 +318,14 @@ def _top_contributing_dirs(dirs, home):
 
 def _format_volume_evidence(vol, dirs, home):
     # type: (Dict[str, Any], List[Dict[str, Any]], str) -> str
-    """ボリュームの使用率所見の evidence を、内訳付きで組み立てる。
+    """Build the evidence for a volume usage finding, with a breakdown.
 
-    「92% です」だけでは何が容量を占有しているか分からないというユーザー
-    フィードバックを受け、収集済みの dirs から寄与の大きい順に数件を
-    埋め込み、所見単体で原因の見当がつくようにする。
+    User feedback: "it is at 92%" alone does not say what is using the space.
+    So embed the largest contributors from the collected dirs, so the finding
+    on its own hints at the cause.
     """
     lines = [
-        "空き %.1f GB / 全体 %.1f GB"
+        "%.1f GB free of %.1f GB"
         % (vol["available_bytes"] / GB, vol["total_bytes"] / GB)
     ]
     top_dirs = _top_contributing_dirs(dirs, home)
@@ -330,7 +334,7 @@ def _format_volume_evidence(vol, dirs, home):
             "%s %.1f GB" % (os.path.basename(d["path"].rstrip("/")), d["bytes"] / GB)
             for d in top_dirs
         )
-        lines.append("主な内訳: %s" % breakdown)
+        lines.append("Largest: %s" % breakdown)
     return "\n".join(lines)
 
 
@@ -352,16 +356,17 @@ def _analyze_storage(data, findings, home):
         findings.append(
             Finding(
                 severity=severity,
-                title="%s の使用率が %d%% です" % (vol["mounted_on"], pct),
+                title="%s is %d%% full" % (vol["mounted_on"], pct),
                 evidence=_format_volume_evidence(vol, dirs, home),
                 why=(
-                    "空き容量が少ないと、仮想メモリの退避先やアプリの一時ファイルが"
-                    "確保できず、動作が不安定になったり極端に遅くなります"
+                    "With little free space, macOS cannot allocate swap or "
+                    "app temp files, which makes the system unstable or "
+                    "extremely slow"
                 ),
                 action_cmd=_du_command_for_mount(vol["mounted_on"]),
                 action_expect=(
-                    "直下のディレクトリを容量順に表示します。"
-                    "どこが容量を食っているか特定できます"
+                    "Lists the top-level directories by size, so you can see "
+                    "what is using the space"
                 ),
             )
         )
@@ -371,16 +376,16 @@ def _analyze_storage(data, findings, home):
         findings.append(
             Finding(
                 severity="warning",
-                title="Time Machine のローカルスナップショットが存在します",
+                title="A local Time Machine snapshot exists",
                 evidence=snap,
                 why=(
-                    "ローカルスナップショットはディスク容量を占有します。"
-                    "空き容量が逼迫している場合、削除で大きく回復することがあります"
+                    "Local snapshots take up disk space. When space is tight, "
+                    "deleting them can free a lot of it"
                 ),
                 action_cmd="sudo tmutil deletelocalsnapshots %s" % stamp,
                 action_expect=(
-                    "このスナップショット 1 件を削除し、占有していた容量を解放します。"
-                    "外部ディスクへの Time Machine バックアップには影響しません"
+                    "Deletes this one snapshot and frees the space it used. "
+                    "Time Machine backups on external disks are not affected"
                 ),
             )
         )
@@ -421,13 +426,13 @@ def _analyze_storage(data, findings, home):
         findings.append(
             Finding(
                 severity="info",
-                title="%s が %.1f GB を占有しています" % (d["path"], d["bytes"] / GB),
+                title="%s is using %.1f GB" % (d["path"], d["bytes"] / GB),
                 evidence="%.1f GB" % (d["bytes"] / GB),
-                why="大容量ディレクトリは空き容量逼迫の主因になります",
+                why="Large directories are the main cause of running out of disk space",
                 action_cmd="du -sh %s/* | sort -rh | head -20" % shlex.quote(d["path"]),
                 action_expect=(
-                    "このディレクトリの内訳を容量順に表示します。"
-                    "削除してよいものを判断する材料になります"
+                    "Lists what is inside this directory by size, to help "
+                    "decide what is safe to delete"
                 ),
             )
         )
@@ -437,11 +442,11 @@ def _analyze_storage(data, findings, home):
 
 def _build_reclaimable_cmd(entry, abs_path):
     # type: (Dict[str, Any], str) -> str
-    """カタログエントリの削除コマンドを組み立てる。
+    """Build the removal command for a catalog entry.
 
-    パスを引数に取るテンプレート ("rm -rf %s" など) は shlex.quote した
-    絶対パスを埋め込む。ツール自身のコマンド (npm cache clean --force など)
-    は引数を取らないのでそのまま返す。
+    Templates that take a path ("rm -rf %s" etc.) get the shlex.quote'd
+    absolute path. A tool's own command (npm cache clean --force etc.) takes
+    no argument and is returned as is.
     """
     if "%s" in entry["cmd"]:
         return entry["cmd"] % shlex.quote(abs_path)
@@ -450,16 +455,16 @@ def _build_reclaimable_cmd(entry, abs_path):
 
 def _analyze_reclaimable(data, findings, home):
     # type: (Dict[str, Any], List[Finding], str) -> None
-    """既知の「肥大化しやすい場所」カタログと照合し、削除候補を報告する。
+    """Match against the catalog of known space hogs and report removal candidates.
 
-    Amendment (reclaimable catalog): "/System/Volumes/Data の使用率が
-    92% です" だけではユーザーは何が原因でどう減らせるか分からない、
-    というフィードバックへの対応。何が作ったのか (原因) と、
-    どう消せば良いか (対処) をあわせて示す。
+    Amendment (reclaimable catalog): addresses feedback that "/System/Volumes/
+    Data is 92% full" alone does not tell the user what caused it or how to
+    reduce it. Show both what created it (cause) and how to remove it
+    (remedy).
 
-    DerivedData のようにカタログには載っているが実際にはほぼ空
-    (数十 KB) のエントリまで所見にしてしまうと騒音になるだけなので、
-    実測サイズが RECLAIMABLE_MIN_BYTES 以上のものだけを対象にする。
+    Entries that are in the catalog but nearly empty in practice (e.g.
+    DerivedData at a few tens of KB) would only add noise, so only entries
+    whose measured size is at least RECLAIMABLE_MIN_BYTES are reported.
     """
     storage = data["storage"]
     sizes = {}  # type: Dict[str, int]
@@ -487,16 +492,16 @@ def _analyze_reclaimable(data, findings, home):
         else:
             regen_note = entry.get("regen_note")
             if regen_note:
-                expect = "%.1f GB を解放します。%s" % (size_gb, regen_note)
+                expect = "Frees %.1f GB. %s" % (size_gb, regen_note)
             elif entry.get("regenerates"):
-                expect = "%.1f GB を解放します。中身は必要に応じて再生成されます" % size_gb
+                expect = "Frees %.1f GB. The contents are regenerated as needed" % size_gb
             else:
-                expect = "%.1f GB を解放します" % size_gb
+                expect = "Frees %.1f GB" % size_gb
 
         findings.append(
             Finding(
                 severity=severity,
-                title="%s が %.1f GB を占有しています" % (abs_path, size_gb),
+                title="%s is using %.1f GB" % (abs_path, size_gb),
                 # evidence: the size is already in the title, so restating it
                 # here ("6.1 GB (/path)") would tell the user nothing new.
                 # What they actually need -- what created this directory --
@@ -518,16 +523,18 @@ def _analyze_thermal(data, findings):
     findings.append(
         Finding(
             severity="critical",
-            title="CPU が %d%% に制限されています (サーマルスロットリング)" % limit,
+            title="CPU is limited to %d%% (thermal throttling)" % limit,
             evidence="CPU_Speed_Limit = %d" % limit,
             why=(
-                "熱によって CPU の動作速度が意図的に落とされています。"
-                "この状態では何をしても遅く、他の対処の効果も見えにくくなります"
+                "The CPU is being deliberately slowed down because of heat. "
+                "Everything is slow in this state, and it masks the effect of "
+                "any other fix"
             ),
             action_cmd="pmset -g therm",
             action_expect=(
-                "現在の熱状態を表示します。通気口の清掃、高負荷プロセスの終了、"
-                "涼しい場所への移動で回復します"
+                "Shows the current thermal state. Cleaning the vents, quitting "
+                "heavy processes or moving to a cooler place will help it "
+                "recover"
             ),
         )
     )
@@ -549,27 +556,28 @@ def _analyze_agents(data, findings):
     total = len(not_running)
     to_report = not_running[:AGENT_FINDING_LIMIT]
     for i, svc in enumerate(to_report):
-        evidence = "終了コード %d" % svc["status"]
+        evidence = "Exit status %d" % svc["status"]
         is_last_shown = i == len(to_report) - 1
         if is_last_shown and total > AGENT_FINDING_LIMIT:
-            evidence += " (他に %d 件、計 %d 件が停止中で異常終了しています)" % (
+            evidence += " (%d more not shown; %d stopped services exited abnormally in total)" % (
                 total - AGENT_FINDING_LIMIT,
                 total,
             )
         findings.append(
             Finding(
                 severity="info",
-                title="%s が異常終了しています" % svc["label"],
+                title="%s exited abnormally" % svc["label"],
                 evidence=evidence,
                 why=(
-                    "常駐サービスが起動しておらず、かつ異常終了コードを"
-                    "記録しています。スリープ復帰時のものではなく、"
-                    "現在も停止したままである可能性があります"
+                    "This background service is not running and recorded an "
+                    "abnormal exit status. This is not the usual sleep/wake "
+                    "record; it may still be down"
                 ),
                 action_cmd="launchctl print gui/$(id -u)/%s" % shlex.quote(svc["label"]),
                 action_expect=(
-                    "このサービスの詳細な状態と最後の終了理由を表示します。"
-                    "不要なら launchctl bootout で停止できます"
+                    "Shows the service's detailed state and why it last "
+                    "exited. If you do not need it, stop it with launchctl "
+                    "bootout"
                 ),
             )
         )
@@ -577,7 +585,7 @@ def _analyze_agents(data, findings):
 
 def analyze(data, home=None):
     # type: (Dict[str, Any], Optional[str]) -> List[Finding]
-    """収集データから所見を生成し、重大度順に返す。"""
+    """Produce findings from the collected data, sorted by severity."""
     if home is None:
         home = os.path.expanduser("~")
     findings = []  # type: List[Finding]

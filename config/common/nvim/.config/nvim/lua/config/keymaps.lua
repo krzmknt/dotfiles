@@ -103,7 +103,7 @@ map(mode.normal, "<Leader>/", "<Plug>NERDCommenterToggle", opts)
 ------------------------------
 -- Cursor
 
--- rainbowhxch/accelerated-jk.nvim' の設定
+-- rainbowhxch/accelerated-jk.nvim
 map(mode.normal, "j", "<Plug>(accelerated_jk_gj)", opts)
 map(mode.normal, "k", "<Plug>(accelerated_jk_gk)", opts)
 
@@ -126,36 +126,36 @@ map(mode.normal_visual, "<S-j>", "}", opts)
 map(mode.normal_visual, "<S-k>", "{", opts)
 
 local function move_to_word_end_or_next()
-	-- 現在のカーソル位置を取得
+	-- Current cursor position
 	local current_pos = vim.api.nvim_win_get_cursor(0)
 	local line_num = current_pos[1]
 	local column_num = current_pos[2]
 
-	-- 現在の行を取得
+	-- Current line
 	local line = vim.api.nvim_get_current_line()
 
-	-- 現在の単語の末尾の位置を取得
+	-- End of the current word
 	local current_word_end_pos = vim.fn.matchend(line, "\\k\\+", column_num)
 
-	-- 次の単語の先頭の位置を取得
+	-- Start of the next word
 	local next_word_start_pos = vim.fn.match(line, "\\k", column_num + 1)
 
-	-- 次の単語の先頭の位置が取得できない場合（次の単語が存在しない場合）、行末に移動
+	-- No next word: move to the end of the line
 	if next_word_start_pos == -1 then
 		vim.api.nvim_win_set_cursor(0, { line_num, #line })
 		return
 	end
 
-	-- 単語の末尾にいる場合
+	-- Already at the end of a word
 	if current_word_end_pos - 1 == column_num then
-		-- 次の単語の先頭に移動
+		-- Move to the start of the next word
 		if next_word_start_pos ~= -1 then
 			vim.api.nvim_win_set_cursor(0, { line_num, next_word_start_pos })
 		end
 		return
 	end
 
-	-- 現在の単語の末尾に移動
+	-- Move to the end of the current word
 	vim.api.nvim_win_set_cursor(0, { line_num, current_word_end_pos - 1 })
 end
 

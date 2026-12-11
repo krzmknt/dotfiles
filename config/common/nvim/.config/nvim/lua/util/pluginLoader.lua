@@ -1,19 +1,19 @@
 local logger = require("util.logger")
 local M = {}
 
---- プラグイン読み込み用の reuiqre のラッパー関数
+--- Wrapper around require for loading plugins
 --
--- pcall(require,packageName) の結果の 1 つ目が false の場合はログ出力して nil を返します。
--- したがって、次のように nil チェックをして読み込み失敗時のハンドリングを行ってください。
+-- If pcall(require, pluginName) fails, the error is logged and nil is returned.
+-- Check for nil to handle a failed load:
 --
 -- ```lua
 -- local avante = plugin.load("avante")
 -- if avante == nil then return end
 -- ```
 --
--- @param pluginName string: require するプラグインの名前
--- @param enable boolean: 読み込みが有効がどうか。false の場合は読み込まない
--- @return table: require の結果
+-- @param pluginName string: name of the plugin to require
+-- @param enable boolean: whether to load it (default true); false skips loading
+-- @return table: the result of require, or nil
 function M.load(props)
 	props = props or {}
 	props.pluginName = props.pluginName or nil

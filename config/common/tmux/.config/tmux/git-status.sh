@@ -1,5 +1,11 @@
 #!/opt/homebrew/bin/bash
-cd "$1" 2>/dev/null || exit
+# Print the git status of a directory as a tmux status segment.
+# Usage: git-status.sh <directory>   (prints nothing outside a git repo)
+# Needs bash 4+ for the $'\u...' icon escapes, hence Homebrew bash.
+
+[ -n "${1:-}" ] || exit 0
+command -v git >/dev/null 2>&1 || exit 0
+cd "$1" 2>/dev/null || exit 0
 
 branch=$(git branch --show-current 2>/dev/null)
 if [ -z "$branch" ]; then
@@ -16,10 +22,10 @@ modified=$(git diff --name-only 2>/dev/null | wc -l | tr -d ' ')
 untracked=$(git ls-files --others --exclude-standard 2>/dev/null | wc -l | tr -d ' ')
 
 # Commits ahead/behind remote
-ahead=$(git rev-list --count @{upstream}..HEAD 2>/dev/null || echo "0")
-behind=$(git rev-list --count HEAD..@{upstream} 2>/dev/null || echo "0")
+ahead=$(git rev-list --count '@{upstream}..HEAD' 2>/dev/null || echo "0")
+behind=$(git rev-list --count 'HEAD..@{upstream}' 2>/dev/null || echo "0")
 
-# PR count (cached, updated every 5 minutes)
+# PR count (cached, updated every 5 minutes; 0 without the gh CLI)
 dir_hash=$(echo "$1" | md5)
 pr_cache_file="/tmp/gh-pr-count-$dir_hash"
 pr_count="0"
@@ -38,6 +44,8 @@ else
   pr_count=$(gh pr list --state open --json number --jq 'length' 2>/dev/null || echo "0")
   echo "$pr_count" > "$pr_cache_file"
 fi
+
+pr_count=${pr_count:-0}
 
 # Icons (same as Neovim icons.lua)
 icon_branch=$'\ue0a0'

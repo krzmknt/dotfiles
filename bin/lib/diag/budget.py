@@ -1,7 +1,8 @@
-"""全体の時間予算を管理する。
+"""Tracks the overall time budget.
 
-600 秒を超えた計測自体がシステム異常の兆候なので、
-超過は打ち切ったうえで所見として報告する。
+A measurement that takes longer than 600 seconds is itself a sign that
+something is wrong with the system, so an overrun is cut short and reported
+as a finding.
 """
 
 import time
@@ -31,5 +32,5 @@ class Budget(object):
 
     def allot(self, requested):
         # type: (float) -> float
-        """要求された秒数と残り時間の小さい方を返す。"""
+        """Return the smaller of the requested seconds and the time remaining."""
         return min(requested, self.remaining())

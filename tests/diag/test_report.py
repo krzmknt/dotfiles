@@ -23,20 +23,20 @@ class TestRender(unittest.TestCase):
 
     def test_healthy_system_states_no_problems(self):
         html = render([], sample_data(), "2026-09-10 16:00:00")
-        self.assertIn("問題は見つかりませんでした", html)
+        self.assertIn("No problems found", html)
 
     def test_finding_title_appears(self):
-        f = Finding("critical", "Chrome が暴走", "340%", "遅くなる",
-                    "kill 123", "終了します")
+        f = Finding("critical", "Chrome is runaway", "340%", "slows down",
+                    "kill 123", "kills it")
         html = render([f], sample_data(), "2026-09-10 16:00:00")
-        self.assertIn("Chrome が暴走", html)
+        self.assertIn("Chrome is runaway", html)
 
     def test_action_command_and_effect_both_appear(self):
         f = Finding("critical", "T", "E", "W", "kill -9 61442",
-                    "該当プロセスを終了します")
+                    "Kills the process")
         html = render([f], sample_data(), "2026-09-10 16:00:00")
         self.assertIn("kill -9 61442", html)
-        self.assertIn("該当プロセスを終了します", html)
+        self.assertIn("Kills the process", html)
 
     def test_escapes_html_in_finding_text(self):
         f = Finding("info", "<script>alert(1)</script>", "e", "w", "c", "x")
@@ -47,7 +47,7 @@ class TestRender(unittest.TestCase):
     def test_no_external_resources(self):
         f = Finding("critical", "T", "E", "W", "C", "X")
         html = render([f], sample_data(), "2026-09-10 16:00:00")
-        # 外部参照が一切ないこと (file:// で開くため)
+        # no external references at all (the report is opened via file://)
         self.assertNotIn("http://", html)
         self.assertNotIn("https://", html)
         self.assertIsNone(re.search(r'<script\s+src=', html))

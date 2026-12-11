@@ -1,4 +1,4 @@
-"""launchctl から常駐サービスの状態を収集する。判定はしない。"""
+"""Collects background service state from launchctl. Makes no judgements."""
 
 from typing import Any, Dict, List
 
@@ -8,10 +8,10 @@ from ..runner import run
 
 def parse_launchctl_list(text):
     # type: (str) -> Dict[str, Any]
-    """launchctl list の TSV 出力をパースする。
+    """Parse the tab-separated output of `launchctl list`.
 
-    PID 欄の "-" は「起動していない」を意味し、None に変換する。
-    Status が 0 以外のものは異常終了として failing に集める。
+    A "-" in the PID column means "not running" and becomes None.
+    Services with a nonzero Status are collected into failing as abnormal exits.
     """
     result = {"services": [], "failing": [], "error": None}  # type: Dict[str, Any]
     services = []  # type: List[Dict[str, Any]]
@@ -36,7 +36,7 @@ def parse_launchctl_list(text):
         services.append({"pid": pid, "status": status, "label": label})
 
     if not services:
-        result["error"] = "launchctl のサービス行を読み取れませんでした"
+        result["error"] = "could not parse any service rows from launchctl"
         return result
 
     result["services"] = services
@@ -46,7 +46,7 @@ def parse_launchctl_list(text):
 
 def collect(budget):
     # type: (Budget) -> Dict[str, Any]
-    """launchctl list を実行する。"""
+    """Run `launchctl list`."""
     res = run(["launchctl", "list"], timeout=budget.allot(15.0))
     if not res.ok:
         return {"services": [], "failing": [], "error": res.error}

@@ -137,17 +137,17 @@ class TestPickDrillDownTargets(unittest.TestCase):
 
 
 class TestCollectDrillDown(unittest.TestCase):
-    """collect() の 2 パス目 (大きいディレクトリへの深掘り) の挙動。
+    """Behaviour of collect()'s second pass (drilling into large directories).
 
-    du を実際に実行すると数分かかるため、diag.collectors.storage.run を
-    差し替えて呼び出し列を制御する。
+    Running du for real takes minutes, so diag.collectors.storage.run is
+    replaced to control the sequence of calls.
     """
 
     def setUp(self):
         self.home = "/Users/test"
 
     def _first_pass_stdout(self):
-        # home 自身 (90G) + 2 つの深掘り対象 (>=5G) + 1 つの小さいディレクトリ
+        # home itself (90G) + two drill-down targets (>=5G) + one small directory
         return (
             "94371840\t/Users/test\n"
             "62914560\t/Users/test/Library\n"

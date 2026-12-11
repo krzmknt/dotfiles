@@ -1,6 +1,7 @@
-"""外部コマンド実行の共通ラッパー。
+"""Shared wrapper for running external commands.
 
-collector が例外で落ちないよう、失敗は全て CommandResult に載せて返す。
+Every failure is returned in a CommandResult instead of raised, so a
+collector never crashes on an exception.
 """
 
 import subprocess
@@ -19,13 +20,13 @@ class CommandResult:
 
 def run(argv, timeout):
     # type: (List[str], float) -> CommandResult
-    """argv を timeout 秒以内で実行する。例外は投げない。"""
+    """Run argv with a timeout in seconds. Never raises."""
     if timeout <= 0:
         return CommandResult(
             ok=False,
             stdout="",
             stderr="",
-            error="時間予算を使い切ったため実行しませんでした",
+            error="not run: time budget exhausted",
             timed_out=True,
         )
     try:
@@ -40,8 +41,16 @@ def run(argv, timeout):
             ok=False,
             stdout="",
             stderr="",
-            error="%.1f 秒でタイムアウトしました" % timeout,
+            error="timed out after %.1f s" % timeout,
             timed_out=True,
+        )
+    except FileNotFoundError:
+        return CommandResult(
+            ok=False,
+            stdout="",
+            stderr="",
+            error="command not found: %s" % argv[0],
+            timed_out=False,
         )
     except OSError as exc:
         return CommandResult(
@@ -55,7 +64,7 @@ def run(argv, timeout):
             ok=False,
             stdout=stdout,
             stderr=stderr,
-            error="終了コード %d" % proc.returncode,
+            error="exit status %d" % proc.returncode,
             timed_out=False,
         )
     return CommandResult(ok=True, stdout=stdout, stderr=stderr)

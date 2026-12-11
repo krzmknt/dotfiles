@@ -1,7 +1,7 @@
-"""diag のエントリポイント。
+"""Entry point for diag.
 
-フェーズを順に実行し、時間予算を超えたら打ち切って
-その事実自体を最上位の所見として報告する。
+Runs each phase in order. If the time budget runs out, the remaining phases
+are skipped and the overrun itself is reported as the top finding.
 """
 
 import argparse
@@ -18,41 +18,83 @@ from .collectors import agents, cpu, memory, storage, thermal
 from .models import Finding
 
 PHASES = [
-    ("即時収集", "memory"),
-    ("CPU サンプリング", "cpu"),
-    ("熱・電力", "thermal"),
-    ("常駐エージェント", "agents"),
-    ("ストレージ走査", "storage"),
+    ("Quick snapshot", "memory"),
+    ("CPU sampling", "cpu"),
+    ("Thermal and power", "thermal"),
+    ("Background agents", "agents"),
+    ("Storage scan", "storage"),
 ]
+
+EPILOG = """\
+By default diag runs a full diagnosis (up to %d seconds), writes a
+self-contained HTML report to ~/.cache/diag/report.html (override the
+directory with DIAG_CACHE_ROOT) and opens it in the default browser.
+Progress is printed to stderr. diag never kills processes or deletes
+files; it only suggests commands. macOS only.
+""" % int(TOTAL_BUDGET_SECONDS)
 
 
 def parse_args(argv):
     # type: (List[str]) -> argparse.Namespace
     parser = argparse.ArgumentParser(
-        prog="diag", description="mac の性能劣化要因を診断してレポートを表示します"
+        prog="diag",
+        description="Diagnose what is slowing this Mac down and show a report.",
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--show", action="store_true", help="再診断せずキャッシュのレポートを開く"
+        "--show",
+        action="store_true",
+        help="open the cached report from the last run without re-diagnosing",
     )
     parser.add_argument(
-        "--json", action="store_true", help="診断結果を JSON で標準出力へ"
+        "--json",
+        action="store_true",
+        help="print the findings and raw data as JSON to stdout",
     )
     parser.add_argument(
-        "--tty", action="store_true", help="診断結果の要約をターミナルへ出力"
+        "--tty",
+        action="store_true",
+        help="print a summary of the findings to the terminal",
     )
     return parser.parse_args(argv)
 
 
 def _progress(message):
     # type: (str) -> None
-    """進捗は stderr へ。stdout は --json の出力に使う。"""
+    """Progress goes to stderr; stdout is reserved for --json output."""
     sys.stderr.write(message + "\n")
     sys.stderr.flush()
 
 
+def _error(message):
+    # type: (str) -> None
+    sys.stderr.write("diag: error: %s\n" % message)
+    sys.stderr.flush()
+
+
+def _is_macos():
+    # type: () -> bool
+    return sys.platform == "darwin"
+
+
+def _open(path):
+    # type: (str) -> bool
+    """Open path with macOS `open`. Returns False (after reporting) on failure."""
+    try:
+        proc = subprocess.run(["open", path])
+    except OSError as exc:
+        _error("could not run `open`: %s" % exc)
+        return False
+    if proc.returncode != 0:
+        _error("`open` exited with status %d for %s" % (proc.returncode, path))
+        return False
+    return True
+
+
 def run_diagnosis(budget, home, progress):
     # type: (Budget, str, Callable[[str], None]) -> Dict[str, Any]
-    """全フェーズを実行する。予算超過時は残りを飛ばして打ち切る。"""
+    """Run every phase. Once the budget is exceeded, skip the rest."""
     data = {
         "cpu": {},
         "memory": {},
@@ -68,7 +110,7 @@ def run_diagnosis(budget, home, progress):
         if budget.exceeded():
             data["budget_exceeded"] = True
             data["stalled_phase"] = key
-            progress("[%d/%d] %s ... 予算超過のため打ち切り" % (index, total, label))
+            progress("[%d/%d] %s ... skipped (time budget exceeded)" % (index, total, label))
             continue
 
         progress("[%d/%d] %s ..." % (index, total, label))
@@ -84,7 +126,7 @@ def run_diagnosis(budget, home, progress):
         elif key == "storage":
             data["storage"] = storage.collect(budget, home)
         progress(
-            "[%d/%d] %s 完了 (%.1f 秒)" % (index, total, label, budget.elapsed() - started)
+            "[%d/%d] %s done (%.1f s)" % (index, total, label, budget.elapsed() - started)
         )
 
     if budget.exceeded():
@@ -98,7 +140,7 @@ def run_diagnosis(budget, home, progress):
 def _render_tty(findings):
     # type: (List[Finding]) -> str
     if not findings:
-        return "問題は見つかりませんでした。"
+        return "No problems found."
     lines = []
     for f in findings:
         lines.append("[%s] %s" % (f.severity.upper(), f.title))
@@ -113,21 +155,27 @@ def _render_tty(findings):
 def main(argv):
     # type: (List[str]) -> int
     args = parse_args(argv)
+
+    if not _is_macos():
+        _error("diag only supports macOS (detected platform: %s)" % sys.platform)
+        return 2
+
     cache = Cache(os.environ.get("DIAG_CACHE_ROOT") or default_root())
 
     if args.show:
         if not cache.has_report():
-            sys.stderr.write(
-                "キャッシュされたレポートがありません。"
-                "まず diag を実行してください。\n"
-            )
+            _error("no cached report found. Run diag first.")
             return 1
-        subprocess.run(["open", cache.report_path()])
-        return 0
+        return 0 if _open(cache.report_path()) else 1
 
-    budget = Budget(TOTAL_BUDGET_SECONDS)
-    home = os.path.expanduser("~")
-    data = run_diagnosis(budget, home, _progress)
+    try:
+        budget = Budget(TOTAL_BUDGET_SECONDS)
+        home = os.path.expanduser("~")
+        data = run_diagnosis(budget, home, _progress)
+    except KeyboardInterrupt:
+        _error("interrupted; no report was written")
+        return 130
+
     findings = analyzer.analyze(data, home=home)
     generated_at = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -150,8 +198,10 @@ def main(argv):
         sys.stdout.write(_render_tty(findings) + "\n")
         return 0
 
-    subprocess.run(["open", path])
-    _progress("レポートを開きました: %s" % path)
+    if not _open(path):
+        _progress("The report was written to: %s" % path)
+        return 1
+    _progress("Opened report: %s" % path)
     return 0
 
 

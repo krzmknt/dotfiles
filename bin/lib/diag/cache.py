@@ -1,7 +1,7 @@
-"""~/.cache/diag/ を管理する。
+"""Manages ~/.cache/diag/.
 
-最新 1 件だけを保持し、古い結果と一時ファイルは毎回削除して
-ストレージを逼迫させない。
+Only the latest result is kept. Older results and temp files are removed on
+every run so the cache never eats into disk space.
 """
 
 import json
@@ -34,14 +34,14 @@ class Cache(object):
 
     def clear(self):
         # type: () -> None
-        """ディレクトリ全体を削除する。存在しなくてもエラーにしない。"""
+        """Remove the whole directory. A missing directory is not an error."""
         shutil.rmtree(self.root, ignore_errors=True)
 
     def _write_atomic(self, name, text):
         # type: (str, str) -> str
-        """temp に書いてから rename する。
+        """Write to a temp file, then rename it into place.
 
-        書き込み途中のファイルを --show が開かないようにするため。
+        This keeps --show from ever opening a half-written file.
         """
         os.makedirs(self.root, exist_ok=True)
         target = os.path.join(self.root, name)
@@ -57,7 +57,7 @@ class Cache(object):
 
     def write_report(self, html):
         # type: (str) -> str
-        """古い結果を全て消してから最新のレポートを書く。"""
+        """Remove all old results, then write the latest report."""
         self.clear()
         return self._write_atomic(REPORT_NAME, html)
 

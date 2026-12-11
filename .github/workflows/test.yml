@@ -24,6 +24,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y bats shellcheck stow jq zsh
       - name: bats
         run: bats tests/install
+      - name: diag unit tests
+        run: PYTHONPATH=bin/lib python3 -m unittest discover -s tests/diag -t .
 
   e2e-ubuntu:
     runs-on: ubuntu-latest

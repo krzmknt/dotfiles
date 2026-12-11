@@ -5,7 +5,14 @@
 #   awake off      normal sleep again
 #   awake          toggle
 #   awake status   show the current state
+#   awake --help   show this help
 set -euo pipefail
+
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; }
+die() { echo "awake: $*" >&2; exit 1; }
+for cmd in pmset ioreg; do
+  command -v "$cmd" >/dev/null 2>&1 || die "required command not found: $cmd (awake needs macOS)"
+done
 
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/awake"
 PID_FILE="$STATE_DIR/lidwatch.pid"
@@ -56,7 +63,7 @@ start_watcher() {
   watcher_running && return
   mkdir -p "$STATE_DIR"
   nohup "$0" __lidwatch >/dev/null 2>&1 &
-  echo $! >"$PID_FILE"
+  echo "$!" >"$PID_FILE"
   disown
 }
 
@@ -96,5 +103,6 @@ case "${1:-toggle}" in
   status) show ;;
   toggle) if [[ "$(state)" == "1" ]]; then off; else on; fi ;;
   __lidwatch) lid_watch ;;
-  *) echo "usage: awake [on|off|status]" >&2; exit 2 ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 2 ;;
 esac

@@ -1,4 +1,4 @@
-"""pmset から熱・電力状態を収集する。判定はしない。"""
+"""Collects thermal and power state from pmset. Makes no judgements."""
 
 import re
 from typing import Any, Dict
@@ -11,10 +11,10 @@ SPEED_LIMIT_RE = re.compile(r"CPU_Speed_Limit\s*=\s*(\d+)")
 
 def parse_therm(text):
     # type: (str) -> Dict[str, Any]
-    """pmset -g therm の出力をパースする。
+    """Parse the output of `pmset -g therm`.
 
-    「No thermal warning level has been recorded」は正常状態であり、
-    エラーではない。その場合 CPU 速度制限は 100% (無制限) とみなす。
+    "No thermal warning level has been recorded" is the normal state, not an
+    error. In that case the CPU speed limit is taken to be 100% (unlimited).
     """
     m = SPEED_LIMIT_RE.search(text)
     if m:
@@ -35,7 +35,7 @@ def parse_therm(text):
 
 def collect(budget):
     # type: (Budget) -> Dict[str, Any]
-    """pmset -g therm と pmset -g batt を実行する。"""
+    """Run `pmset -g therm` and `pmset -g batt`."""
     therm_res = run(["pmset", "-g", "therm"], timeout=budget.allot(5.0))
     if therm_res.ok:
         out = parse_therm(therm_res.stdout)

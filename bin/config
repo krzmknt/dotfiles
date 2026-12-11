@@ -1,21 +1,60 @@
 #!/bin/bash
+#
+# config - open a dotfiles config in $EDITOR, then reload it if possible
+#
+# Usage: config <name>     e.g. config nvim, config wezterm
+#        config --help
+#
+# The dotfiles checkout is found from this script's own location (following
+# the ~/.local/bin symlink); set DOTFILES_DIR to override.
 
-# config - open dotfiles config and reload
+set -euo pipefail
 
-set -e
-
-DOTFILES_DIR=~/ghq/github.com/krzmknt/dotfiles
+if [[ -z "${DOTFILES_DIR:-}" ]]; then
+  source_path="${BASH_SOURCE[0]}"
+  while [[ -L "$source_path" ]]; do
+    link_dir="$(cd -P "$(dirname "$source_path")" && pwd)"
+    source_path="$(readlink "$source_path")"
+    [[ "$source_path" != /* ]] && source_path="$link_dir/$source_path"
+  done
+  DOTFILES_DIR="$(cd -P "$(dirname "$source_path")/.." && pwd)"
+fi
 CONFIG_DIR="$DOTFILES_DIR/config"
 
-plugin=$1
+usage() {
+  echo "Usage: config <name>   (e.g. config nvim, config wezterm)"
+}
 
-if [[ -z "$plugin" ]]; then
-  echo "Error: Please specify a config name (e.g., config nvim, config wezterm)" >&2
-  echo "Available configs:" >&2
-  echo "  common:" >&2
-  ls "$CONFIG_DIR/common" 2>/dev/null | sed 's/^/    /' >&2
-  echo "  macos:" >&2
-  ls "$CONFIG_DIR/macos" 2>/dev/null | sed 's/^/    /' >&2
+list_configs() {
+  local group dir
+  echo "Available configs:"
+  for group in common macos; do
+    echo "  $group:"
+    for dir in "$CONFIG_DIR/$group"/*/; do
+      [[ -d "$dir" ]] || continue
+      dir="${dir%/}"
+      echo "    ${dir##*/}"
+    done
+  done
+}
+
+plugin="${1:-}"
+
+case "$plugin" in
+  -h | --help)
+    usage
+    list_configs
+    exit 0
+    ;;
+  "")
+    echo "Error: Please specify a config name (e.g., config nvim, config wezterm)" >&2
+    list_configs >&2
+    exit 1
+    ;;
+esac
+
+if [[ ! -d "$CONFIG_DIR" ]]; then
+  echo "Error: no config directory at $CONFIG_DIR (set DOTFILES_DIR)" >&2
   exit 1
 fi
 
@@ -26,26 +65,34 @@ elif [[ -d "$CONFIG_DIR/macos/$plugin" ]]; then
   config_path="$CONFIG_DIR/macos/$plugin"
 else
   echo "Error: Config '$plugin' not found" >&2
-  echo "Available configs:" >&2
-  echo "  common:" >&2
-  ls "$CONFIG_DIR/common" 2>/dev/null | sed 's/^/    /' >&2
-  echo "  macos:" >&2
-  ls "$CONFIG_DIR/macos" 2>/dev/null | sed 's/^/    /' >&2
+  list_configs >&2
   exit 1
 fi
 
-# Count files in config directory
-files=($(find "$config_path" -type f 2>/dev/null))
-file_count=${#files[@]}
+editor="${EDITOR:-nvim}"
+# EDITOR may carry arguments (e.g. "code -w"); only its first word must exist
+if ! command -v "${editor%% *}" >/dev/null 2>&1; then
+  echo "Error: editor '${editor%% *}' not found (set EDITOR)" >&2
+  exit 1
+fi
 
-if [[ $file_count -eq 1 ]]; then
-  ${EDITOR:-nvim} "${files[0]}"
+# Open the file directly when the config holds only one file
+files=()
+while IFS= read -r file; do
+  files+=("$file")
+done < <(find "$config_path" -type f 2>/dev/null)
+
+# Word-split $editor on purpose, so that EDITOR can include arguments
+if [[ ${#files[@]} -eq 1 ]]; then
+  # shellcheck disable=SC2086
+  $editor "${files[0]}"
 else
-  ${EDITOR:-nvim} "$config_path"
+  # shellcheck disable=SC2086
+  $editor "$config_path"
 fi
 
 # Reload config if applicable
-case $plugin in
+case "$plugin" in
   zsh)
     echo "Run: source ~/.zshrc"
     ;;
@@ -53,7 +100,7 @@ case $plugin in
     echo "Run: source ~/.config/fish/config.fish"
     ;;
   tmux)
-    if [[ -n "$TMUX" ]]; then
+    if [[ -n "${TMUX:-}" ]]; then
       tmux source-file ~/.tmux.conf
       echo "tmux config reloaded"
     else
@@ -61,12 +108,20 @@ case $plugin in
     fi
     ;;
   skhd)
-    skhd --reload
-    echo "skhd reloaded"
+    if command -v skhd >/dev/null 2>&1; then
+      skhd --reload
+      echo "skhd reloaded"
+    else
+      echo "skhd not found; not reloaded" >&2
+    fi
     ;;
   yabai)
-    yabai --restart-service
-    echo "yabai restarted"
+    if command -v yabai >/dev/null 2>&1; then
+      yabai --restart-service
+      echo "yabai restarted"
+    else
+      echo "yabai not found; not restarted" >&2
+    fi
     ;;
   karabiner)
     echo "Karabiner auto-reloads on file change"

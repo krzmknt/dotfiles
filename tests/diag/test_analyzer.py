@@ -6,7 +6,7 @@ from diag.analyzer import analyze
 
 
 def empty_data():
-    """全項目正常のデータ。個別テストで一部だけ異常にする。"""
+    """Data with every item healthy. Individual tests make parts of it abnormal."""
     return {
         "cpu": {"processes": [], "load1": 1.0, "load5": 1.0, "load15": 1.0,
                 "error": None},
@@ -276,7 +276,7 @@ class TestAnalyzeReclaimable(unittest.TestCase):
         self.assertEqual(len(matches), 1)
         f = matches[0]
         # cause: what created it
-        self.assertIn("実機", f.why)
+        self.assertIn("physical device", f.why)
         # remedy: a concrete removal command
         self.assertIn("rm -rf", f.action_cmd)
         self.assertIn(shlex.quote(ios_ds), f.action_cmd)
@@ -377,8 +377,8 @@ class TestAnalyzeReclaimable(unittest.TestCase):
         matches = [f for f in findings if devices in f.title]
         self.assertEqual(len(matches), 1)
         expect = matches[0].action_expect
-        self.assertNotIn("13.4 GB を解放します", expect)
-        self.assertIn("ランタイム", expect)
+        self.assertNotIn("Frees 13.4 GB", expect)
+        self.assertIn("runtime", expect)
 
 
     def test_depth_3_catalog_entry_produces_finding_when_present_in_dirs(self):
@@ -402,7 +402,7 @@ class TestAnalyzeReclaimable(unittest.TestCase):
         self.assertIn("rm -rf", matches[0].action_cmd)
 
     def test_evidence_carries_cause_not_a_restated_size(self):
-        # The title already states the size ("... が 6.1 GB を占有しています").
+        # The title already states the size ("... is using 6.1 GB").
         # Repeating "6.1 GB (/path)" as evidence tells the user nothing new;
         # evidence must instead carry what created the directory.
         data = empty_data()
@@ -415,7 +415,7 @@ class TestAnalyzeReclaimable(unittest.TestCase):
         matches = [f for f in findings if ios_ds in f.title]
         self.assertEqual(len(matches), 1)
         evidence = matches[0].evidence
-        self.assertIn("実機", evidence)
+        self.assertIn("physical device", evidence)
         self.assertIn("Xcode", evidence)
         self.assertNotEqual(evidence, "6.1 GB (%s)" % ios_ds)
 
@@ -518,7 +518,7 @@ class TestAnalyzeAgents(unittest.TestCase):
         findings = analyze(data)
         agent_findings = [f for f in findings if "launchctl" in f.action_cmd
                           or "com.example.agent" in f.title
-                          or "常駐サービス" in f.title]
+                          or "background service" in f.title]
         self.assertLessEqual(len(agent_findings), 5)
 
     def test_agent_label_with_metacharacter_is_quoted_but_id_u_is_not(self):

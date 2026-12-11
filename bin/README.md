@@ -4,9 +4,9 @@ Shell-agnostic utility scripts.
 
 ## Design Philosophy
 
-1. **Shell-agnostic**: Works with zsh, fish, and bash
+1. **Shell-agnostic**: Callable from any shell (each script is a standalone bash or Python program)
 2. **Single responsibility**: One script = one function
-3. **POSIX-compatible**: Written in bash for portability
+3. **Self-explaining**: Every command answers `--help` and names any missing dependency
 4. **Self-contained**: Minimal external dependencies
 
 ## PATH Setup
@@ -17,7 +17,8 @@ The repository holds the real files; only symlinks are installed.
 To re-link without running the full installer:
 
 ```bash
-dotfiles-link
+dotfiles-link        # link
+dotfiles-link -n     # only show what would change
 ```
 
 Ensure `~/.local/bin` is on your PATH.
@@ -38,6 +39,7 @@ Ensure `~/.local/bin` is on your PATH.
 config nvim      # Open nvim config
 config zsh       # Open zsh config
 config karabiner # Open karabiner config
+config --help    # List the available configs
 ```
 
 ```bash

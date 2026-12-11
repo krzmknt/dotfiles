@@ -1,4 +1,4 @@
-"""vm_stat からメモリ統計を収集する。判定はしない。"""
+"""Collects memory statistics from vm_stat. Makes no judgements."""
 
 import re
 from typing import Any, Dict
@@ -12,7 +12,7 @@ LINE_RE = re.compile(r'^"?([A-Za-z][^":]*)"?:\s+(\d+)\.?\s*$')
 
 def parse_vm_stat(text):
     # type: (str) -> Dict[str, Any]
-    """vm_stat の出力をパースする。失敗しても例外を投げない。"""
+    """Parse vm_stat output. Never raises on failure."""
     result = {
         "page_size_bytes": 0,
         "pages": {},
@@ -25,7 +25,7 @@ def parse_vm_stat(text):
 
     m = PAGE_SIZE_RE.search(text)
     if not m:
-        result["error"] = "vm_stat のページサイズを読み取れませんでした"
+        result["error"] = "could not read the page size from vm_stat"
         return result
     page_size = int(m.group(1))
     result["page_size_bytes"] = page_size
@@ -44,7 +44,7 @@ def parse_vm_stat(text):
             counters[label] = value
 
     if not pages:
-        result["error"] = "vm_stat のページ統計を読み取れませんでした"
+        result["error"] = "could not read page statistics from vm_stat"
         return result
 
     result["pages"] = pages
@@ -57,7 +57,7 @@ def parse_vm_stat(text):
 
 def collect(budget):
     # type: (Budget) -> Dict[str, Any]
-    """vm_stat を実行して結果を返す。"""
+    """Run vm_stat and return the parsed result."""
     res = run(["vm_stat"], timeout=budget.allot(5.0))
     if not res.ok:
         return {

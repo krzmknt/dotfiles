@@ -4,6 +4,7 @@
 #   dvpn down     close the tunnel (the client stays, hidden, for a quick next up)
 #   dvpn quit     close the tunnel and quit Desktop VPN Client
 #   dvpn status   show whether the tunnel is up
+#   dvpn --help   show this help
 #
 # Desktop VPN Client keeps its tunnel open only while the mstsc.exe it started is
 # running, and an mstsc that loses the remote PC to another connection quits.
@@ -33,9 +34,24 @@ CLIENT_PROC=DeskClient.exe
 MSTSC_PROC=mstsc.exe
 
 die() { echo "dvpn: $*" >&2; exit 1; }
-START=$EPOCHREALTIME
+usage() { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; }
+# Full help: the whole header comment
+help() { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
+need() { # command...
+  local c
+  for c in "$@"; do
+    command -v "$c" >/dev/null 2>&1 || die "required command not found: $c"
+  done
+}
+# EPOCHREALTIME needs bash 5; without it the debug timings read 0
+START=${EPOCHREALTIME:-0}
 # DVPN_DEBUG=1: print how long each step took
-step() { [[ -n "${DVPN_DEBUG:-}" ]] && printf 'dvpn: %5.1fs %s\n' "$(bc <<<"$EPOCHREALTIME - $START")" "$*" >&2 || true; }
+step() {
+  [[ -n "${DVPN_DEBUG:-}" ]] || return 0
+  local t=0
+  command -v bc >/dev/null 2>&1 && t="$(bc <<<"${EPOCHREALTIME:-0} - $START")"
+  printf 'dvpn: %5.1fs %s\n' "$t" "$*" >&2
+}
 client_pids() { pgrep -f 'DeskClient\.exe' || true; }
 mstsc_pid() { pgrep -f '^C:.*mstsc\.exe /v:' | head -1 || true; }
 
@@ -69,7 +85,7 @@ wait_for() { # seconds, command...
 }
 
 # Waits (up to the timeout) for the named window, brings it forward, switches
-# the input source to ASCII (英数), presses Escape first when asked (to clear a
+# the input source to ASCII (the Eisu key), presses Escape first when asked (to clear a
 # sign-in field), and types $DVPN_TYPE (if any) followed by Return. Waiting
 # inside one osascript run polls far faster than starting osascript per check.
 type_into() { # process name, window name prefix ("" for its first window), [esc], [timeout s]
@@ -197,10 +213,13 @@ cmd_up() {
     disown
   fi
   step "client running"
-  # 接続 (the PC ID, $pc, comes from the client's history)
+  # Press Connect (the PC ID, $pc, comes from the client's history).
+  # The window-title prefixes stay in Japanese: they must match the titles of
+  # the Japanese Desktop VPN Client ("Desktop VPN Client" and "Connect to
+  # Desktop VPN Server").
   DVPN_TYPE="" type_into "$CLIENT_PROC" "Desktop VPN クライアント" "" 60 >/dev/null ||
     die "the client window did not appear"
-  step "pressed 接続"
+  step "pressed Connect"
   DVPN_TYPE="$pw" type_into "$CLIENT_PROC" "Desktop VPN サーバーへの接続" "" 30 >/dev/null ||
     die "the password prompt did not appear (PC ID: $pc)"
   unset pw
@@ -278,7 +297,10 @@ cmd_down() {
 cmd_quit() {
   local p
   p="$(mstsc_pid)"; [[ -n "$p" ]] && kill -CONT "$p" && kill "$p"
-  p="$(client_pids)"; [[ -n "$p" ]] && kill $p
+  # $p may hold several PIDs, one per line; split them on purpose
+  p="$(client_pids)"
+  # shellcheck disable=SC2086
+  [[ -n "$p" ]] && kill $p
   echo "tunnel closed, client quit"
 }
 
@@ -287,9 +309,15 @@ cmd_status() {
 }
 
 case "${1:-}" in
+  -h | --help | help) help; exit 0 ;;
+  up | down | quit | status) ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+need osascript security pgrep ps lsof sed
+case "$1" in
   up) cmd_up ;;
   down) cmd_down ;;
   quit) cmd_quit ;;
   status) cmd_status ;;
-  *) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

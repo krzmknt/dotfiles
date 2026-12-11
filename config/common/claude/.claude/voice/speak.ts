@@ -2,20 +2,24 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { spawn, execFileSync } from "node:child_process";
 
-// 1. トグル: フラグが無ければ黙って終了
+// Claude Code Stop hook: reads the last assistant reply aloud, in Japanese.
+// The Japanese strings below are spoken (or steer the Japanese voice), so
+// they stay in Japanese on purpose.
+
+// 1. Toggle: exit quietly unless the flag file exists
 if (!existsSync("/tmp/cc-voice-on")) process.exit(0);
 
-// 2. Stop フックの stdin から transcript_path を取得
+// 2. Read transcript_path from the Stop hook's stdin
 const { transcript_path } = JSON.parse(readFileSync(0, "utf-8")) as {
   transcript_path: string;
 };
 
-// 3. JSONL を走査して最後の assistant テキストを抽出
+// 3. Scan the JSONL transcript for the last assistant text
 let last = "";
 for (const line of readFileSync(transcript_path, "utf-8").trim().split("\n")) {
   let e: any;
   try { e = JSON.parse(line); } catch { continue; }
-  if (e.isSidechain) continue; // サブエージェントの発話は読まない
+  if (e.isSidechain) continue; // skip subagent messages
   const msg = e.message;
   if (msg?.role !== "assistant") continue;
   if (typeof msg.content === "string") last = msg.content;
@@ -26,7 +30,8 @@ for (const line of readFileSync(transcript_path, "utf-8").trim().split("\n")) {
 }
 if (!last) process.exit(0);
 
-// 4. Markdown/コードを除去(コードの音読は苦痛なので飛ばす)
+// 4. Strip Markdown and code (code read aloud is painful, so it is skipped).
+//    The replacement is spoken, so it stays in Japanese ("code omitted").
 const speech = last
   .replace(/```[\s\S]*?```/g, " コードは省略します。 ")
   .replace(/`([^`]+)`/g, "$1")
@@ -37,7 +42,9 @@ const speech = last
 
 if (!speech) process.exit(0);
 
-// 長文は冒頭だけ読む(文の区切りで切り、続きがあることを伝える)
+// Long replies: read only the start, cut at a sentence end ("。" is the
+// Japanese full stop), and say that the rest was skipped. Spoken text, kept
+// in Japanese ("the rest is omitted").
 let text = speech;
 if (text.length > 300) {
   const head = text.slice(0, 280);
@@ -45,14 +52,14 @@ if (text.length > 300) {
   text = (cut > 80 ? head.slice(0, cut + 1) : head) + " 以下は省略します。";
 }
 
-// 5. 前回の読み上げを止めて重複を防ぐ
+// 5. Stop any previous playback so readings do not overlap
 const stopPlayback = () => {
   for (const p of ["say", "afplay"]) {
     try { execFileSync("pkill", ["-x", p]); } catch {}
   }
 };
 
-// 6. フォールバック: macOS say (女性声 Kyoko 優先、話速もアップ)
+// 6. Fallback: macOS say (Japanese voice Kyoko, Enhanced if installed; faster rate)
 const speakWithSay = () => {
   let voice = "Kyoko";
   try {
@@ -63,7 +70,7 @@ const speakWithSay = () => {
   spawn("say", ["-v", voice, "-r", "230", text], { detached: true, stdio: "ignore" }).unref();
 };
 
-// 7. OpenAI TTS で音声合成し afplay で再生。失敗時は say にフォールバック
+// 7. Synthesize with OpenAI TTS and play with afplay; fall back to say on failure
 const apiKey = process.env.OPENAI_API_KEY;
 if (!apiKey) { speakWithSay(); process.exit(0); }
 
@@ -78,6 +85,9 @@ try {
       model: "gpt-4o-mini-tts",
       voice: "shimmer",
       input: text,
+      // Voice style prompt, kept in Japanese so the model speaks natural,
+      // fast Japanese (a bright, high-pitched, energetic voice giving concise
+      // developer-assistant reports).
       instructions:
         "とても高いトーンの明るく元気な女性の声で、非常に速い早口の日本語で話してください。アニメの元気なキャラクターのような高い声で、開発アシスタントとして簡潔に報告するトーンで。",
       response_format: "mp3",

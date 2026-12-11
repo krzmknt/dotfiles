@@ -8,6 +8,15 @@
 
 export LC_ALL=en_US.UTF-8
 
+command -v tmux >/dev/null 2>&1 || { echo "status-wrap.sh: tmux not found" >&2; exit 1; }
+
+case "${1:-}" in
+  -h | --help)
+    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+esac
+
 if [[ "${1:-}" == "--all" ]]; then
   for id in $(tmux list-sessions -F '#{session_id}' 2>/dev/null); do
     "$0" "$id"
@@ -15,7 +24,8 @@ if [[ "${1:-}" == "--all" ]]; then
   exit 0
 fi
 
-session=${1:-$(tmux display-message -p '#{session_id}')}
+session=${1:-$(tmux display-message -p '#{session_id}' 2>/dev/null)}
+[ -n "$session" ] || exit 0
 
 MAX_LINES=5    # tmux allows 5 status lines
 ITEM_CHROME=3  # Two padding spaces and one separator (sessions and windows)

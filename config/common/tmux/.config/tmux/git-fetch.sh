@@ -1,11 +1,14 @@
 #!/opt/homebrew/bin/bash
 # Auto-fetch git repos in background
 # Only fetches if last fetch was >5 minutes ago
+# Usage: git-fetch.sh <directory>   (prints nothing)
 
-cd "$1" 2>/dev/null || exit
+[ -n "${1:-}" ] || exit 0
+command -v git >/dev/null 2>&1 || exit 0
+cd "$1" 2>/dev/null || exit 0
 
 # Check if it's a git repo
-git rev-parse --git-dir >/dev/null 2>&1 || exit
+git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 
 # Create hash of directory path for unique temp file
 dir_hash=$(echo "$1" | md5)

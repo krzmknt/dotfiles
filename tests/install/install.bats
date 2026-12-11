@@ -46,9 +46,9 @@ fake_repo() {
 @test "--list shows the steps in order" {
   run "$REPO_ROOT/install" --list
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "prerequisites (required)" ]
-  [[ "$output" == *"link"* ]]
-  [[ "$output" == *"system (opt-in)"* ]]
+  [[ "${lines[0]}" == "prerequisites "*"(required)" ]]
+  [[ "${lines[2]}" == "link "*"Stow"* ]]
+  [[ "$output" == *"(opt-in)"* ]]
 }
 
 @test "unknown step names are rejected" {
@@ -71,6 +71,7 @@ fake_repo() {
   run "$REPO_ROOT/install" --dry-run --only link,bin,claude
   [ "$status" -eq 0 ]
   [[ "$output" == *"[dry-run]"* ]]
+  [[ "$output" == *"nothing was changed"* ]]
   [ -z "$(ls -A "$HOME")" ]
 }
 
@@ -98,7 +99,7 @@ fake_repo() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"broken"*"FAILED"* ]]
   [[ "$output" == *"failed steps: broken"* ]]
-  [[ "$output" == *"--only broken"* ]]
+  [[ "$output" == *"$TEST_ROOT/repo/install --only broken"* ]]
   [ -f "$HOME/first" ] && [ -f "$HOME/last" ]
 }
 
@@ -119,6 +120,7 @@ touch \"\$HOME/after\""
   run "$TEST_ROOT/repo/install" --yes
   [ "$status" -eq 1 ]
   [[ "$output" == *"required step 'prerequisites' failed"* ]]
+  [[ "$output" == *"next"*"not run"* ]]
   [ ! -e "$HOME/next" ]
 }
 

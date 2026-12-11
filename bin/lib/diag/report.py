@@ -1,6 +1,6 @@
-"""所見ファーストの自己完結 HTML レポートを生成する。
+"""Generates a self-contained, findings-first HTML report.
 
-外部依存ゼロ (file:// で開くため CDN 参照は禁止)。
+No external dependencies (it is opened via file://, so no CDN references).
 """
 
 import html as html_mod
@@ -10,9 +10,9 @@ from typing import Any, Dict, List
 from .models import Finding
 
 SEVERITY_LABEL = {
-    "critical": "重大",
-    "warning": "注意",
-    "info": "情報",
+    "critical": "Critical",
+    "warning": "Warning",
+    "info": "Info",
 }
 
 CSS = """
@@ -31,7 +31,7 @@ CSS = """
 * { box-sizing: border-box; }
 body {
   margin: 0; padding: 2rem 1rem; background: var(--bg); color: var(--fg);
-  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   line-height: 1.7;
 }
 .wrap { max-width: 900px; margin: 0 auto; }
@@ -98,7 +98,7 @@ def _render_finding(f):
 
 def render(findings, data, generated_at):
     # type: (List[Finding], Dict[str, Any], str) -> str
-    """所見リストと生データから完結した HTML を組み立てる。"""
+    """Build a complete HTML document from the findings and raw data."""
     if findings:
         counts = {}  # type: Dict[str, int]
         for f in findings:
@@ -107,34 +107,34 @@ def render(findings, data, generated_at):
         for sev in ("critical", "warning", "info"):
             if counts.get(sev):
                 summary_parts.append(
-                    "%s %d 件" % (SEVERITY_LABEL[sev], counts[sev])
+                    "%s: %d" % (SEVERITY_LABEL[sev], counts[sev])
                 )
         summary = " / ".join(summary_parts)
         body = "".join(_render_finding(f) for f in findings)
     else:
-        summary = "問題は見つかりませんでした"
+        summary = "No problems found"
         body = (
-            '<div class="ok">問題は見つかりませんでした。'
-            "計測した範囲では性能劣化の原因は検出されていません。</div>"
+            '<div class="ok">No problems found. '
+            "Nothing measured points to a cause of slowdown.</div>"
         )
 
     raw = json.dumps(data, ensure_ascii=False, indent=2, default=str)
 
     return """<!DOCTYPE html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mac 診断レポート</title>
+<title>Mac Diagnostics Report</title>
 <style>{css}</style>
 </head>
 <body>
 <div class="wrap">
-  <h1>mac 診断レポート</h1>
+  <h1>Mac Diagnostics Report</h1>
   <div class="meta">{generated} &middot; {summary}</div>
   {body}
   <details>
-    <summary>収集した生データ</summary>
+    <summary>Raw collected data</summary>
     <pre>{raw}</pre>
   </details>
 </div>

@@ -288,7 +288,7 @@
                         ]
                     },
                     {
-                        "description": "コマンドキーを単体で押したときに、英数・かなキーを送信する。（左コマンドキーは英数、右コマンドキーはかな） (rev 3)",
+                        "description": "Send Eisu/Kana when a Command key is pressed alone (left Command: Eisu, right Command: Kana) (rev 3)",
                         "manipulators": [
                             {
                                 "from": {

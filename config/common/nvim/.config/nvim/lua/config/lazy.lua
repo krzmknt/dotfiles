@@ -45,7 +45,7 @@ require("lazy").setup({
 		-- import your plugins
 		{ import = "plugins" },
 
-		--- カラーコードに背景色を付ける
+		--- Highlight color codes with their color
 		--- @see https://github.com/norcalli/nvim-colorizer.lua
 		{
 			"norcalli/nvim-colorizer.lua",
@@ -55,7 +55,7 @@ require("lazy").setup({
 			end,
 		},
 
-		--- Tailwind CSS クラスに色を付ける
+		--- Color Tailwind CSS classes
 		--- Temporarily disabled due to Neovim 0.11 compatibility issues
 		--- @see https://github.com/luckasRanarison/tailwind-tools.nvim
 		-- {
@@ -68,7 +68,7 @@ require("lazy").setup({
 		------------------------------------
 		-- Completion
 
-		--- 閉じ括弧を自動で補完
+		--- Auto-close brackets
 		--- @see https://github.com/windwp/nvim-autopairs
 		{
 			"windwp/nvim-autopairs",
@@ -78,7 +78,7 @@ require("lazy").setup({
 			-- this is equivalent to setup({}) function
 		},
 
-		--- 定義の表示
+		--- Show definitions
 		--- @see https://github.com/dnlhc/glance.nvim
 		{
 			"dnlhc/glance.nvim",
@@ -117,7 +117,7 @@ require("lazy").setup({
 		------------------------------------
 		-- AI
 
-		--- GitHub Copilot によるコード補完
+		--- Code completion with GitHub Copilot
 		--- @see https://github.com/github/copilot.vim
 		{ "github/copilot.vim" },
 
@@ -185,7 +185,7 @@ require("lazy").setup({
 			end,
 		},
 
-		--- 引数のハイライト
+		--- Highlight arguments
 		--- @see https://github.com/m-demare/hlargs.nvim
 		{
 			"m-demare/hlargs.nvim",
@@ -195,7 +195,7 @@ require("lazy").setup({
 			end,
 		},
 
-		--- インデントハイライト
+		--- Indent highlighting
 		--- @see https://github.com/shellRaining/hlchunk.nvim
 		{
 			"shellRaining/hlchunk.nvim",
@@ -242,7 +242,7 @@ require("lazy").setup({
 			end,
 		},
 
-		--- 親スコープをヘッダー表示
+		--- Show the enclosing scope as a header
 		--- @see https://github.com/nvim-treesitter/nvim-treesitter-context
 		{
 			"nvim-treesitter/nvim-treesitter-context",
@@ -265,7 +265,7 @@ require("lazy").setup({
 			end,
 		},
 
-		--- シンボルジャンプ
+		--- Jump to symbols
 		--- @see https://github.com/bassamsdata/namu.nvim
 		{
 			"bassamsdata/namu.nvim",
@@ -299,7 +299,7 @@ require("lazy").setup({
 			end,
 		},
 
-		--- jk の加速度設定
+		--- Accelerated j/k
 		--- @see https://github.com/rainbowhxch/accelerated-jk.nvim
 		{
 			"rainbowhxch/accelerated-jk.nvim",

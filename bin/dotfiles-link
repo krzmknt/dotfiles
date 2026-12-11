@@ -1,11 +1,25 @@
 #!/bin/bash
 #
-# dotfiles-link - bin/ のコマンドを ~/.local/bin へ再リンクする
+# dotfiles-link - relink the commands in bin/ into ~/.local/bin
 #
-# install 全体を流さずコマンドだけ更新したいときに使う。
+# Use it to refresh just the commands without running the whole install.
+#
+# Usage: dotfiles-link [-n|--dry-run] [-h|--help]
+#   -n, --dry-run   print what would be linked without changing anything
+#   BIN_DST         target directory (default: ~/.local/bin)
 #
 
 set -euo pipefail
+
+usage() { sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//'; }
+
+for arg in "$@"; do
+  case "$arg" in
+    -h | --help) usage; exit 0 ;;
+    -n | --dry-run) export DRY_RUN=1 ;;
+    *) echo "dotfiles-link: unknown option: $arg" >&2; usage >&2; exit 2 ;;
+  esac
+done
 
 source_path="${BASH_SOURCE[0]}"
 while [ -L "$source_path" ]; do
@@ -15,6 +29,13 @@ while [ -L "$source_path" ]; do
 done
 DOTFILES_DIR="$(cd -P "$(dirname "$source_path")/.." && pwd)"
 export DOTFILES_DIR
+
+for f in lib/common.sh install.d/60-bin.sh; do
+  if [[ ! -f "$DOTFILES_DIR/$f" ]]; then
+    echo "dotfiles-link: missing $DOTFILES_DIR/$f (is the dotfiles checkout complete?)" >&2
+    exit 1
+  fi
+done
 
 # shellcheck source=lib/common.sh
 source "$DOTFILES_DIR/lib/common.sh"

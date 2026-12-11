@@ -1,5 +1,5 @@
 #!/bin/bash
-# Symlink the executables in bin/ into ~/.local/bin. Also run_cmd on its own by
+# Symlink the executables in bin/ into ~/.local/bin. Also run on its own by
 # bin/dotfiles-link.
 
 BIN_SRC="${BIN_SRC:-$DOTFILES_DIR/bin}"

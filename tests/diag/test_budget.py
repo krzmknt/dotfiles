@@ -3,7 +3,7 @@ from diag.budget import Budget, TOTAL_BUDGET_SECONDS
 
 
 class FakeClock(object):
-    """テスト用の手動時計。実時間を待たずに経過をシミュレートする。"""
+    """Manual clock for tests. Simulates elapsed time without real waiting."""
 
     def __init__(self):
         self.now = 0.0

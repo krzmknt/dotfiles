@@ -1,6 +1,6 @@
 #!/bin/bash
 # Language runtimes with mise, from ~/.config/mise/config.toml (linked by the
-# link step, which therefore has to run_cmd first).
+# link step, which therefore has to run first).
 
 MISE_CONFIG="${MISE_CONFIG:-$HOME/.config/mise/config.toml}"
 

@@ -23,6 +23,10 @@ class TestRun(unittest.TestCase):
         self.assertIsNotNone(r.error)
         self.assertFalse(r.timed_out)
 
+    def test_missing_binary_error_names_the_command(self):
+        r = run(["this-binary-does-not-exist-xyz"], timeout=5.0)
+        self.assertEqual(r.error, "command not found: this-binary-does-not-exist-xyz")
+
     def test_timeout_is_flagged(self):
         r = run(["sleep", "5"], timeout=0.2)
         self.assertFalse(r.ok)

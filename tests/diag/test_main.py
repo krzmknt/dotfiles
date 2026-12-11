@@ -1,5 +1,12 @@
+import io
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
-from diag.__main__ import _render_tty, parse_args
+from unittest import mock
+
+from diag.__main__ import _render_tty, main, parse_args
 from diag.models import Finding
 
 
@@ -20,59 +27,129 @@ class TestParseArgs(unittest.TestCase):
         self.assertTrue(parse_args(["--tty"]).tty)
 
 
-class TestMainShowWithoutCache(unittest.TestCase):
-    def test_show_without_cache_returns_nonzero(self):
-        import os
-        import shutil
-        import tempfile
-        from diag.__main__ import main
+class _MainTestCase(unittest.TestCase):
+    """Runs main() against a temp cache dir, as if on macOS, with stderr captured."""
 
-        tmp = tempfile.mkdtemp()
-        try:
-            os.environ["DIAG_CACHE_ROOT"] = os.path.join(tmp, "empty")
-            self.assertNotEqual(main(["--show"]), 0)
-        finally:
-            os.environ.pop("DIAG_CACHE_ROOT", None)
-            shutil.rmtree(tmp, ignore_errors=True)
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.cache_root = os.path.join(self.tmp, "cache")
+        patches = [
+            mock.patch.dict(os.environ, {"DIAG_CACHE_ROOT": self.cache_root}),
+            mock.patch("diag.__main__.sys.platform", "darwin"),
+            mock.patch("diag.__main__.sys.stderr", new_callable=io.StringIO),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def stderr(self):
+        import diag.__main__ as m
+
+        return m.sys.stderr.getvalue()
+
+    def write_cached_report(self):
+        from diag.cache import Cache
+
+        Cache(self.cache_root).write_report("<html></html>")
+
+
+class TestMainShowWithoutCache(_MainTestCase):
+    def test_show_without_cache_returns_nonzero(self):
+        self.assertNotEqual(main(["--show"]), 0)
+        self.assertIn("no cached report found", self.stderr())
+
+
+class TestMainShowOpen(_MainTestCase):
+    def test_show_opens_cached_report(self):
+        self.write_cached_report()
+        ok = subprocess.CompletedProcess(["open"], 0)
+        with mock.patch("diag.__main__.subprocess.run", return_value=ok) as run:
+            self.assertEqual(main(["--show"]), 0)
+        self.assertEqual(run.call_args[0][0][0], "open")
+
+    def test_show_returns_nonzero_when_open_fails(self):
+        self.write_cached_report()
+        failed = subprocess.CompletedProcess(["open"], 1)
+        with mock.patch("diag.__main__.subprocess.run", return_value=failed):
+            self.assertEqual(main(["--show"]), 1)
+        self.assertIn("`open` exited with status 1", self.stderr())
+
+    def test_show_returns_nonzero_when_open_is_missing(self):
+        self.write_cached_report()
+        with mock.patch("diag.__main__.subprocess.run",
+                        side_effect=FileNotFoundError("open")):
+            self.assertEqual(main(["--show"]), 1)
+        self.assertIn("could not run `open`", self.stderr())
+
+
+class TestMainPlatformCheck(_MainTestCase):
+    def test_non_macos_exits_with_clear_error(self):
+        with mock.patch("diag.__main__.sys.platform", "linux"), \
+                mock.patch("diag.__main__.run_diagnosis") as run_diagnosis:
+            self.assertEqual(main([]), 2)
+        run_diagnosis.assert_not_called()
+        self.assertIn("only supports macOS", self.stderr())
+        self.assertIn("linux", self.stderr())
+
+
+class TestMainInterrupt(_MainTestCase):
+    def test_ctrl_c_exits_130_without_writing_report(self):
+        with mock.patch("diag.__main__.run_diagnosis",
+                        side_effect=KeyboardInterrupt):
+            self.assertEqual(main(["--tty"]), 130)
+        self.assertIn("interrupted", self.stderr())
+        self.assertFalse(os.path.exists(os.path.join(self.cache_root, "report.html")))
+
+
+class TestHelp(unittest.TestCase):
+    def test_help_describes_default_behaviour(self):
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out), self.assertRaises(SystemExit) as cm:
+            parse_args(["--help"])
+        self.assertEqual(cm.exception.code, 0)
+        text = out.getvalue()
+        self.assertIn("report.html", text)
+        self.assertIn("macOS only", text)
 
 
 class TestRenderTty(unittest.TestCase):
     def test_multiline_evidence_is_indented_on_every_line(self):
         finding = Finding(
             severity="critical",
-            title="/System/Volumes/Data の使用率が 93% です",
-            evidence="空き 39.0 GB / 全体 494.0 GB\n主な内訳: Library 90.5 GB / Parallels 53.7 GB",
-            why="空き容量が少ないと不安定になります",
+            title="/System/Volumes/Data is 93% full",
+            evidence="39.0 GB free of 494.0 GB\nLargest: Library 90.5 GB / Parallels 53.7 GB",
+            why="Low free space makes the system unstable",
             action_cmd="du -sh /System/Volumes/Data/* | sort -rh | head -20",
-            action_expect="直下のディレクトリを容量順に表示します",
+            action_expect="Lists the top-level directories by size",
         )
         output = _render_tty([finding])
         lines = output.splitlines()
-        self.assertIn("    空き 39.0 GB / 全体 494.0 GB", lines)
-        self.assertIn("    主な内訳: Library 90.5 GB / Parallels 53.7 GB", lines)
+        self.assertIn("    39.0 GB free of 494.0 GB", lines)
+        self.assertIn("    Largest: Library 90.5 GB / Parallels 53.7 GB", lines)
         # evidence appears between the title and the action command
-        title_idx = lines.index("[CRITICAL] /System/Volumes/Data の使用率が 93% です")
+        title_idx = lines.index("[CRITICAL] /System/Volumes/Data is 93% full")
         cmd_idx = lines.index("    du -sh /System/Volumes/Data/* | sort -rh | head -20")
-        evidence_idx = lines.index("    空き 39.0 GB / 全体 494.0 GB")
+        evidence_idx = lines.index("    39.0 GB free of 494.0 GB")
         self.assertTrue(title_idx < evidence_idx < cmd_idx)
 
     def test_empty_evidence_renders_without_blank_line(self):
         finding = Finding(
             severity="info",
-            title="何かの所見",
+            title="Some finding",
             evidence="",
-            why="理由",
+            why="Reason",
             action_cmd="echo hi",
-            action_expect="何か起きます",
+            action_expect="Something happens",
         )
         output = _render_tty([finding])
         lines = output.splitlines()
         self.assertEqual(
             lines,
             [
-                "[INFO] 何かの所見",
+                "[INFO] Some finding",
                 "    echo hi",
-                "    -> 何か起きます",
+                "    -> Something happens",
             ],
         )
         self.assertNotIn("", lines)

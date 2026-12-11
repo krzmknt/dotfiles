@@ -5,6 +5,26 @@
 
 set -euo pipefail
 
+case "${1:-}" in
+  "" | uninstall) ;;
+  -h | --help)
+    sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    echo "Unknown argument: $1" >&2
+    echo "Usage: sudo $0 [uninstall]" >&2
+    exit 2
+    ;;
+esac
+
+for cmd in pfctl launchctl plutil; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Required command not found: $cmd (this installer is for macOS)" >&2
+    exit 1
+  fi
+done
+
 if [[ $EUID -ne 0 ]]; then
   echo "Run with sudo: sudo $0 ${1:-}" >&2
   exit 1

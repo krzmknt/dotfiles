@@ -1,4 +1,4 @@
-"""df / tmutil / du からストレージ情報を収集する。判定はしない。"""
+"""Collects storage information from df / tmutil / du. Makes no judgements."""
 
 import os
 import re
@@ -30,7 +30,7 @@ DIRS_KEEP = 200
 
 def parse_df(text):
     # type: (str) -> Dict[str, Any]
-    """df -k の出力をパースする。1024 ブロック単位をバイトに変換する。"""
+    """Parse `df -k` output, converting 1024-byte blocks to bytes."""
     result = {"volumes": [], "error": None}  # type: Dict[str, Any]
     volumes = []  # type: List[Dict[str, Any]]
 
@@ -50,7 +50,7 @@ def parse_df(text):
         )
 
     if not volumes:
-        result["error"] = "df のボリューム行を読み取れませんでした"
+        result["error"] = "could not parse any volume rows from df"
         return result
 
     result["volumes"] = volumes
@@ -59,12 +59,12 @@ def parse_df(text):
 
 def parse_snapshots(text):
     # type: (str) -> Dict[str, Any]
-    """tmutil listlocalsnapshots の出力からスナップショット名を取り出す。
+    """Extract snapshot names from `tmutil listlocalsnapshots` output.
 
-    スナップショットが 0 件なのは正常状態であってエラーではない。
-    com.apple.os.update-* はシステムアップデート用の一時スナップショットであり、
-    TimeMachine のスナップショットとは別物なので除外する
-    (これを tmutil deletelocalsnapshots で消せと案内するのは誤り)。
+    Having zero snapshots is the normal state, not an error.
+    com.apple.os.update-* are temporary snapshots made by system updates, not
+    Time Machine snapshots, so they are excluded (telling the user to remove
+    them with `tmutil deletelocalsnapshots` would be wrong).
     """
     snapshots = [
         line.strip()
@@ -76,10 +76,10 @@ def parse_snapshots(text):
 
 def parse_du(text):
     # type: (str) -> Dict[str, Any]
-    """du -k の出力をパースし、サイズ降順で返す。
+    """Parse `du -k` output and return it sorted by size, largest first.
 
-    権限エラー等で読めない行が混ざるのは通常なので、
-    不正な行はスキップするだけでエラーにしない。
+    Unreadable lines (permission errors and the like) are normal, so
+    malformed lines are simply skipped rather than treated as an error.
     """
     dirs = []  # type: List[Dict[str, Any]]
     for line in text.splitlines():
@@ -93,26 +93,27 @@ def parse_du(text):
 
 def _is_descendant_of(path, ancestor):
     # type: (str, str) -> bool
-    """path が ancestor の子孫かどうかをパス構成要素の境界で判定する。
+    """Return whether path is a descendant of ancestor, on path-component boundaries.
 
-    "/a/Lib" は "/a/Library" の子孫ではない (bare startswith だと誤判定する)。
-    analyzer.py の同名関数と同じロジック
-    (collector からは analyzer に依存させないためここに複製している)。
+    "/a/Lib" is not a descendant of "/a/Library" (a bare startswith would get
+    this wrong). Same logic as the function of the same name in analyzer.py,
+    duplicated here so collectors do not depend on the analyzer.
     """
     return path.startswith(ancestor + os.path.sep)
 
 
 def _pick_drill_down_targets(dirs, home):
     # type: (List[Dict[str, Any]], str) -> List[str]
-    """1 パス目の結果から、深掘りする上位ディレクトリを選ぶ。
+    """Pick the largest first-pass directories to drill into.
 
-    ホームディレクトリ自身 (du が必ず出す親合計) は除外する。
+    The home directory itself (the parent total du always prints) is excluded.
 
-    du -d 2 は深さ 1 と深さ 2 の両方の行を出力するため、大きい親ディレクトリ
-    (例: Parallels) とその子 (例: Parallels/Windows 11.pvm) が両方とも
-    上位に来ることがある。子を深掘りしても親の 2 パス目スキャンに
-    含まれる内容以上のものは得られないので、既に選んだターゲットの子孫は
-    スキップし、その分の枠を別の大きいディレクトリに回す。
+    du -d 2 prints rows for both depth 1 and depth 2, so a large parent
+    (e.g. Parallels) and its child (e.g. Parallels/Windows 11.pvm) can both
+    rank near the top. Drilling into the child yields nothing beyond what the
+    parent's second-pass scan already covers, so descendants of an
+    already-picked target are skipped and the slot goes to another large
+    directory instead.
     """
     home_rstripped = home.rstrip("/")
     targets = []  # type: List[str]
@@ -132,9 +133,9 @@ def _pick_drill_down_targets(dirs, home):
 
 def _merge_dirs(first_pass, second_pass_batches):
     # type: (List[Dict[str, Any]], List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]
-    """1 パス目と 2 パス目の結果をパスで重複排除しつつマージし、サイズ降順で返す。
+    """Merge first- and second-pass results, de-duplicated by path, largest first.
 
-    同じパスが両方に現れた場合は後勝ち (2 パス目、より深い計測を優先) とする。
+    When a path appears in both, the later one wins (the second, deeper pass).
     """
     merged = {}  # type: Dict[str, Dict[str, Any]]
     for d in first_pass:
@@ -149,7 +150,7 @@ def _merge_dirs(first_pass, second_pass_batches):
 
 def collect(budget, home):
     # type: (Budget, str) -> Dict[str, Any]
-    """df / tmutil / du を実行する。du は時間予算の大半を使う。"""
+    """Run df / tmutil / du. du uses most of the time budget."""
     out = {
         "volumes": [],
         "snapshots": [],
@@ -178,7 +179,7 @@ def collect(budget, home):
 
     du_budget = budget.allot(300.0)
     du_res = run(["du", "-k", "-d", "2", home], timeout=du_budget)
-    # du は権限エラーで終了コードが非ゼロになるが、stdout は有効なことが多い
+    # du exits nonzero on permission errors, but its stdout is usually still valid
     first_pass_dirs = []  # type: List[Dict[str, Any]]
     if du_res.stdout:
         parsed = parse_du(du_res.stdout)
@@ -186,12 +187,12 @@ def collect(budget, home):
         out["dirs"] = first_pass_dirs[:DIRS_KEEP]
     if du_res.timed_out:
         out["du_truncated"] = True
-        out["du_error"] = "計測を打ち切りました (%.0f 秒)" % du_budget
+        out["du_error"] = "scan cut short after %.0f s" % du_budget
     elif not du_res.ok and not du_res.stdout:
         out["du_error"] = du_res.error
 
-    # 2 パス目: 1 パス目で見えた大きいディレクトリだけをさらに深く掘る。
-    # 全体を深くすると時間予算を使い切ってしまうため、対象を絞る。
+    # Second pass: drill deeper into only the large directories found in the
+    # first pass. Scanning everything deeper would exhaust the time budget.
     targets = _pick_drill_down_targets(first_pass_dirs, home)
     second_pass_batches = []  # type: List[List[Dict[str, Any]]]
     deep_scanned = []  # type: List[str]
@@ -204,7 +205,7 @@ def collect(budget, home):
             parsed = parse_du(drill_res.stdout)
             second_pass_batches.append(parsed["dirs"])
             deep_scanned.append(target)
-        # タイムアウトしても 1 パス目のデータは残すので、失敗として扱わない。
+        # A timeout here is not a failure: the first-pass data is kept.
 
     if second_pass_batches:
         merged = _merge_dirs(first_pass_dirs, second_pass_batches)

@@ -123,9 +123,9 @@ end
 config.color_scheme = "Argonaut"
 
 config.colors = {
-	cursor_bg = "#ccaa00", -- カーソルの背景色（変更したい色）
-	cursor_fg = "#000000", -- カーソルの前景色（テキストの色）
-	cursor_border = "#ccaa00", -- カーソルの境界線色
+	cursor_bg = "#ccaa00", -- cursor background
+	cursor_fg = "#000000", -- cursor foreground (text under the cursor)
+	cursor_border = "#ccaa00", -- cursor border
 }
 
 -----------------------------

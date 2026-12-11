@@ -6,14 +6,14 @@ class TestFinding(unittest.TestCase):
     def test_finding_holds_all_fields(self):
         f = Finding(
             severity="critical",
-            title="Chrome が CPU を 340% 消費",
+            title="Chrome is using 340% CPU",
             evidence="340.2%",
-            why="他プロセスの CPU 時間を奪っている",
+            why="It takes CPU time from other processes",
             action_cmd="kill -9 61442",
-            action_expect="該当プロセスを終了し CPU を解放する",
+            action_expect="Kills the process and frees the CPU",
         )
         self.assertEqual(f.severity, "critical")
-        self.assertEqual(f.title, "Chrome が CPU を 340% 消費")
+        self.assertEqual(f.title, "Chrome is using 340% CPU")
         self.assertEqual(f.action_cmd, "kill -9 61442")
 
     def test_sort_findings_orders_by_severity(self):

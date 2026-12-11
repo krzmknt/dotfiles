@@ -41,10 +41,42 @@ Options:
   -v, --verbose        Print every command that is run
   -h, --help           Show this help
 
+Steps (run in this order; see --list):
+  prerequisites  Homebrew, Rosetta 2 / package index (stops the run on failure)
+  packages       Brewfile or the apt / dnf package list
+  link           Link config/ into $HOME with GNU Stow (backs up what is in the way)
+  mise           Language runtimes from ~/.config/mise/config.toml
+  tools          cargo crates (Linux), global npm packages, Claude Code
+  bin            Link bin/ commands into ~/.local/bin
+  claude         Merge default Claude Code settings into ~/.claude/settings.json
+  system         Opt-in LaunchAgents and pf rules (macOS)
+
+Examples:
+  install --dry-run              Show what would change
+  install --only link,bin        Re-link config and commands only
+  install --yes --skip mise      Unattended, without language runtimes
+
 Environment:
   DOTFILES_REPO_URL    Repository to clone (default: https://github.com/krzmknt/dotfiles.git)
+  DOTFILES_BRANCH      Branch to clone (same as --branch)
   NO_COLOR             Disable colored output
+
+Logs and backups are kept in ~/.local/state/dotfiles/.
 EOF
+}
+
+step_description() {
+  case "$1" in
+    prerequisites) echo "Homebrew and Rosetta 2 (macOS), package index refresh (Linux)" ;;
+    packages) echo "Brewfile (macOS) or the apt / dnf package list" ;;
+    link) echo "link config/ into \$HOME with GNU Stow" ;;
+    mise) echo "language runtimes from ~/.config/mise/config.toml" ;;
+    tools) echo "cargo crates (Linux), global npm packages, Claude Code" ;;
+    bin) echo "link bin/ commands into ~/.local/bin" ;;
+    claude) echo "merge default settings into ~/.claude/settings.json" ;;
+    system) echo "LaunchAgents and pf rules (macOS)" ;;
+    *) echo "" ;;
+  esac
 }
 
 # ------------------------------------------------------------------ arguments
@@ -308,7 +340,7 @@ cleanup() {
 
 on_signal() {
   echo >&2
-  log_error "interrupted"
+  log_error "interrupted; it is safe to run the installer again"
   exit 130
 }
 
@@ -372,7 +404,7 @@ main() {
       mark=''
       in_list "$name" "$OPTIN_STEPS" && mark=' (opt-in)'
       in_list "$name" "$REQUIRED_STEPS" && mark=' (required)'
-      echo "$name$mark"
+      printf '%-14s %s%s\n' "$name" "$(step_description "$name")" "$mark"
     done
     exit 0
   fi
@@ -414,8 +446,12 @@ main() {
     sudo_init
   fi
 
-  local name rc start failed='' results=''
+  local name rc start failed='' results='' stopped=0 run_start=$SECONDS
   for name in $steps; do
+    if [[ "$stopped" == 1 ]]; then
+      results="$results$(printf '  %-15s not run' "$name")"$'\n'
+      continue
+    fi
     echo >&2
     log_info "[$name]"
     start=$SECONDS
@@ -427,20 +463,25 @@ main() {
       results="$results$(printf '  %-15s FAILED  (exit %s)' "$name" "$rc")"$'\n'
       failed="$failed $name"
       if in_list "$name" "$REQUIRED_STEPS"; then
-        log_error "required step '$name' failed; stopping"
-        break
+        log_error "required step '$name' failed; the remaining steps will not run"
+        stopped=1
       fi
     fi
   done
 
   echo >&2
-  log_info "summary"
+  log_info "summary ($((SECONDS - run_start))s)"
   printf '%s' "$results" >&2
   [[ -d "$BACKUP_DIR" ]] && log_warn "replaced files were backed up to $BACKUP_DIR"
   if [[ -n "$failed" ]]; then
     log_error "failed steps:$failed${LOG_FILE:+ (log: $LOG_FILE)}"
-    log_error "fix the problem and re-run: ./install --only $(echo "$failed" | sed 's/^ //; s/ /,/g')"
+    log_error "fix the problem, then re-run the failed steps:"
+    log_error "  $DOTFILES_DIR/install --only $(echo "$failed" | sed 's/^ //; s/ /,/g')"
     exit 1
+  fi
+  if [[ "$DRY_RUN" == 1 ]]; then
+    log_ok "dry run finished; nothing was changed."
+    return 0
   fi
   log_ok "done. Open a new terminal (or run: exec zsh -l) to load the shell config."
 }

@@ -24,7 +24,7 @@ class TestParseVmStat(unittest.TestCase):
         self.assertEqual(self.result["free_bytes"], 6465 * 16384)
 
     def test_computes_compressed_bytes(self):
-        # "Pages occupied by compressor" を使う
+        # uses "Pages occupied by compressor"
         self.assertEqual(self.result["compressed_bytes"], 123456 * 16384)
 
     def test_extracts_swap_counters(self):
