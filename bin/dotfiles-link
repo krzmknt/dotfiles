@@ -14,5 +14,9 @@ while [ -L "$source_path" ]; do
   [[ "$source_path" != /* ]] && source_path="$link_dir/$source_path"
 done
 DOTFILES_DIR="$(cd -P "$(dirname "$source_path")/.." && pwd)"
+export DOTFILES_DIR
 
+# shellcheck source=lib/common.sh
+source "$DOTFILES_DIR/lib/common.sh"
+# shellcheck source=install.d/60-bin.sh
 source "$DOTFILES_DIR/install.d/60-bin.sh"

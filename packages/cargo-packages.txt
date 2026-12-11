@@ -1,8 +1,9 @@
-# Rust CLI tools installed via cargo
-# One package per line. Comments start with #
+# Rust CLI tools, installed with cargo on Linux only (macOS: packages/Brewfile).
+# One per line: crate, or crate:command when the binary has another name.
 
 bat
 eza
-fd-find
-ripgrep
-tree-sitter-cli
+fd-find:fd
+ripgrep:rg
+git-delta:delta
+tree-sitter-cli:tree-sitter

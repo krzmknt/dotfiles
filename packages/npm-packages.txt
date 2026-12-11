@@ -1,0 +1,5 @@
+# Global npm packages, skipped when the command already exists
+# (on macOS most come from packages/Brewfile).
+# One per line: package, or package:command when the binary has another name.
+
+prettier

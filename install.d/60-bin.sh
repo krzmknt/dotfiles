@@ -1,50 +1,38 @@
 #!/bin/bash
-# bin/ 直下の実行可能ファイルを ~/.local/bin へ symlink する
+# Symlink the executables in bin/ into ~/.local/bin. Also run_cmd on its own by
+# bin/dotfiles-link.
 
-set -euo pipefail
-
-DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BIN_SRC="$DOTFILES_DIR/bin"
-BIN_DST="$HOME/.local/bin"
+BIN_SRC="${BIN_SRC:-$DOTFILES_DIR/bin}"
+BIN_DST="${BIN_DST:-$HOME/.local/bin}"
 
 link_commands() {
-  echo "Linking commands to $BIN_DST..."
-  mkdir -p "$BIN_DST"
-
-  local linked=0 skipped=0
-
+  run_cmd mkdir -p "$BIN_DST"
+  local src name dst linked=0 skipped=0
   for src in "$BIN_SRC"/*; do
-    # ディレクトリ (lib/) と非実行ファイル (README.md) は対象外
+    # lib/ and README.md are not commands
     [[ -f "$src" && -x "$src" ]] || continue
-
-    local name dst
     name="$(basename "$src")"
     dst="$BIN_DST/$name"
-
     if [[ -L "$dst" ]]; then
-      if [[ "$(readlink "$dst")" == "$src" ]]; then
-        continue  # 既に正しくリンク済み
-      fi
-      echo "  Replacing symlink: $name"
-      ln -sfn "$src" "$dst"
+      [[ "$(readlink "$dst")" == "$src" ]] && continue
+      log_info "replacing link: $name ($(readlink "$dst"))"
+      run_cmd ln -sfn "$src" "$dst"
       linked=$((linked + 1))
     elif [[ -e "$dst" ]]; then
-      # 実体ファイルは上書きしない (他ツールを壊さない)
-      echo "  Warning: $dst is a real file. Skipping." >&2
+      # A real file belongs to some other tool; do not overwrite it.
+      log_warn "$dst is a real file; not replacing it"
       skipped=$((skipped + 1))
     else
-      ln -s "$src" "$dst"
-      echo "  Linked: $name"
+      run_cmd ln -s "$src" "$dst"
+      log_ok "linked $name"
       linked=$((linked + 1))
     fi
   done
-
-  echo "Commands linked. ($linked linked, $skipped skipped)"
-
+  log_ok "commands: $linked linked, $skipped skipped"
   case ":$PATH:" in
     *":$BIN_DST:"*) ;;
-    *) echo "  Note: $BIN_DST is not in PATH. Add it to your shell config." >&2 ;;
+    *) log_warn "$BIN_DST is not on PATH (the zsh config adds it)" ;;
   esac
 }
 
-link_commands
+step_main link_commands

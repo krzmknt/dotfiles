@@ -8,9 +8,16 @@ export EDITOR=nvim
 export TMUX_TMPDIR="$HOME/.local/state/tmux"
 [[ -d $TMUX_TMPDIR ]] || mkdir -p -m 700 "$TMUX_TMPDIR"
 
-# PATH
-export PATH="/opt/homebrew/bin:$PATH"
-export PATH="$HOME/ghq/github.com/krzmknt/dotfiles/bin:$PATH"
+# PATH (Homebrew on Apple silicon, Intel and Linux; then user commands)
+for _brew in /opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
+  if [[ -x $_brew ]]; then
+    eval "$($_brew shellenv)"
+    break
+  fi
+done
+unset _brew
+typeset -U path  # drop duplicate PATH entries
+path=("$HOME/.local/bin" $path)
 
 # API Keys
 [[ -f ~/keys/openai ]] && source ~/keys/openai
@@ -69,10 +76,14 @@ RPROMPT='%F{178}${AWS_PROFILE:+[$AWS_PROFILE]}%f'
 # ===========================
 # Aliases
 # ---------------------------
-alias cat="bat"
+(( $+commands[bat] )) && alias cat="bat"
 alias dcu="dc up --build -d"
-alias diff="colordiff"
-alias l="eza -abBhHilS --git --icons"
+(( $+commands[colordiff] )) && alias diff="colordiff"
+if (( $+commands[eza] )); then
+  alias l="eza -abBhHilS --git --icons"
+else
+  alias l="ls -lahF"
+fi
 alias v="nvim"
 
 # ===========================
@@ -136,8 +147,15 @@ bindkey '\eu' up_directory
 # ===========================
 # mise
 # ---------------------------
-if [[ -f ~/.local/bin/mise ]]; then
-  eval "$(~/.local/bin/mise activate zsh)"
+if (( $+commands[mise] )); then
+  eval "$(mise activate zsh)"
+fi
+
+# ===========================
+# direnv
+# ---------------------------
+if (( $+commands[direnv] )); then
+  eval "$(direnv hook zsh)"
 fi
 
 # ===========================
@@ -190,12 +208,21 @@ zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
 # zsh-syntax-highlighting: colors for commands (blue=valid, red=invalid)
 # zsh-autosuggestions: gray completion candidates
 
-# Homebrew plugin paths
-HOMEBREW_PREFIX="${HOMEBREW_PREFIX:-/opt/homebrew}"
+# Plugin locations: Homebrew, then distro packages (apt/dnf)
+_zsh_plugin() {
+  local dir
+  for dir in "${HOMEBREW_PREFIX:-/opt/homebrew}/share" /usr/share /usr/share/zsh/plugins; do
+    if [[ -f "$dir/$1/$1.zsh" ]]; then
+      echo "$dir/$1/$1.zsh"
+      return 0
+    fi
+  done
+  return 1
+}
 
 # Syntax highlighting (must be loaded before autosuggestions)
-if [[ -f "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
-  source "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+if _zsh_hl=$(_zsh_plugin zsh-syntax-highlighting); then
+  source "$_zsh_hl"
   # Colors similar to fish
   ZSH_HIGHLIGHT_STYLES[command]='fg=#4fa6ed'           # blue for valid commands
   ZSH_HIGHLIGHT_STYLES[builtin]='fg=#4fa6ed'           # blue for builtins
@@ -208,8 +235,8 @@ if [[ -f "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting
 fi
 
 # Autosuggestions (gray completion like fish)
-if [[ -f "$HOMEBREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]; then
-  source "$HOMEBREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+if _zsh_as=$(_zsh_plugin zsh-autosuggestions); then
+  source "$_zsh_as"
   ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#7a818e'  # gray color
   ZSH_AUTOSUGGEST_STRATEGY=(history completion)
   # Right arrow to accept suggestion character by character
@@ -217,13 +244,16 @@ if [[ -f "$HOMEBREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]
   bindkey '^[OC' forward-char              # Right arrow (alternate)
 fi
 
+unset _zsh_hl _zsh_as
+unfunction _zsh_plugin
+
 # Accept full autosuggestion with End key or Ctrl+E
-bindkey '^E' autosuggest-accept
+(( $+widgets[autosuggest-accept] )) && bindkey '^E' autosuggest-accept
 
 # ===========================
 # Startup
 # ---------------------------
-l && pwd
+[[ -o interactive ]] && { l; pwd; }
 
 
 # >>> aws-profile-selector start >>>
@@ -242,7 +272,11 @@ bindkey -s '\ew' 'awsps
 
 
 # pnpm
-export PNPM_HOME="/Users/krzmknt/Library/pnpm"
+if [[ $OSTYPE == darwin* ]]; then
+  export PNPM_HOME="$HOME/Library/pnpm"
+else
+  export PNPM_HOME="$HOME/.local/share/pnpm"
+fi
 case ":$PATH:" in
   *":$PNPM_HOME:"*) ;;
   *) export PATH="$PNPM_HOME:$PATH" ;;
@@ -250,4 +284,7 @@ esac
 # pnpm end
 
 # Vite+ bin (https://viteplus.dev)
-. "$HOME/.vite-plus/env"
+[[ -f "$HOME/.vite-plus/env" ]] && . "$HOME/.vite-plus/env"
+
+# Machine-specific settings (not tracked)
+[[ -f ~/.zshrc.local ]] && source ~/.zshrc.local

@@ -1,16 +1,21 @@
 .DS_Store
-config/fish/.config/fish/fish_variables
-config/nvim/.config/nvim/plugin/packer_compiled.lua
-.mypy_cache/
-.serena
-config/claude/.claude/settings.json
-config/wezterm/.config/wezterm/local.lua
-config/macos/karabiner/.config/karabiner/automatic_backups/
 __pycache__/
 *.pyc
+.mypy_cache/
+.serena
 .superpowers/
+
+# Per-machine files that live next to tracked config
+config/common/wezterm/.config/wezterm/local.lua
+config/common/claude/.claude/settings.json
+config/common/nvim/.config/nvim/plugin/packer_compiled.lua
+config/macos/karabiner/.config/karabiner/automatic_backups/
+packages/Brewfile.local
+packages/Brewfile.local.lock.json
+packages/Brewfile.lock.json
 
 # Mica: task data is tracked, volatile runtime state is not
 .mica/.cost/
 .mica/.assignment-map.json
 .mica/.yjs/
+.mica/.worker-*

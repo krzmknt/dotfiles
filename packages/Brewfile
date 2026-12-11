@@ -1,0 +1,69 @@
+# macOS packages, installed by ./install (step: packages).
+# Machine-specific extras go in packages/Brewfile.local (not tracked).
+
+# ---------------------------------------------------------------- core CLI
+brew "git"
+brew "curl"
+brew "wget"
+brew "stow"
+brew "tmux"
+brew "neovim"
+brew "jq"
+brew "gh"
+brew "ghq"
+brew "fzf"
+brew "tree"
+brew "gnupg"
+brew "coreutils"
+brew "gawk"
+brew "mise"
+
+# ---------------------------------------------------------------- modern replacements
+brew "bat"
+brew "eza"
+brew "fd"
+brew "ripgrep"
+brew "git-delta"
+brew "colordiff"
+
+# ---------------------------------------------------------------- shell
+brew "zsh-autosuggestions"
+brew "zsh-syntax-highlighting"
+brew "direnv"
+
+# ---------------------------------------------------------------- development
+brew "awscli"
+brew "lefthook"
+brew "prettier"
+brew "stylua"
+brew "shellcheck"
+brew "shfmt"
+brew "bats-core"
+brew "tree-sitter-cli"
+brew "ffmpeg"
+
+# ---------------------------------------------------------------- monitoring
+brew "glances"
+brew "macmon"
+
+# ---------------------------------------------------------------- fonts (WezTerm)
+cask "font-jetbrains-mono-nerd-font"
+cask "font-noto-sans-cjk-jp"
+
+# ---------------------------------------------------------------- apps
+cask "wezterm"
+cask "karabiner-elements"
+cask "raycast"
+cask "homerow"
+cask "hammerspoon"
+cask "bettertouchtool"
+cask "logi-options+"
+cask "tailscale-app"
+cask "git-credential-manager"
+cask "appcleaner"
+cask "the-unarchiver"
+cask "crossover"
+cask "scrawl"
+cask "tickeys"
+cask "calibre"
+cask "blender"

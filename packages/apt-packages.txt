@@ -1,17 +1,24 @@
-# Ubuntu/Debian packages
-# Core development tools
+# Ubuntu / Debian packages, installed by ./install (step: packages)
+
 git
 curl
+wget
 stow
+zsh
 tmux
 neovim
 jq
+gh
 fzf
-wget
 tree
 gnupg
+unzip
+zsh-autosuggestions
+zsh-syntax-highlighting
+colordiff
+direnv
 
-# Build essentials for cargo
+# Build tools for cargo and mise
 build-essential
 pkg-config
 libssl-dev

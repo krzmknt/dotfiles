@@ -1,47 +1,451 @@
 #!/bin/bash
 #
-# Cross-platform dotfiles installer
-# Supports: macOS, Ubuntu, Amazon Linux 2023, Fedora
+# dotfiles installer for macOS, Ubuntu/Debian, Fedora/RHEL and Amazon Linux 2023.
 #
+# On a new machine:
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/krzmknt/dotfiles/main/install)"
+# From a clone:
+#   ./install [options]
+#
+# This file must run with macOS /bin/bash 3.2 and must work when piped
+# (curl | bash): everything is inside functions and main runs on the last line,
+# so bash has read the whole script before any command can consume stdin.
 
-set -e
+set -uo pipefail
 
-# ===========================
-# Clone this repo (if needed)
+DOTFILES_REPO_URL="${DOTFILES_REPO_URL:-https://github.com/krzmknt/dotfiles.git}"
+DOTFILES_BRANCH="${DOTFILES_BRANCH:-main}"
+DEFAULT_DOTFILES_DIR="$HOME/ghq/github.com/krzmknt/dotfiles"
 
-remote_repository_path=github.com/krzmknt/dotfiles
-local_repository_path=~/ghq/$remote_repository_path
+# Steps that abort the run when they fail; later steps depend on them.
+REQUIRED_STEPS="prerequisites"
+# Steps that only run when asked for (--with-system or --only).
+OPTIN_STEPS="system"
+# Steps that download things.
+NETWORK_STEPS="prerequisites packages mise tools"
 
-if [ ! -d "$local_repository_path" ]; then
-  echo "Cloning dotfiles repository..."
-  mkdir -p ~/ghq/github.com/krzmknt
-  git clone "https://$remote_repository_path" "$local_repository_path"
-fi
+usage() {
+  cat <<'EOF'
+Usage: install [options]
 
-cd "$local_repository_path"
+Options:
+  -y, --yes            Do not ask for confirmation
+  -n, --dry-run        Show what would be done without changing anything
+      --only STEPS     Run only these steps (comma separated)
+      --skip STEPS     Skip these steps (comma separated)
+      --with-system    Also run the opt-in "system" step (LaunchAgents, pf rules)
+      --update         git pull --ff-only the dotfiles repo before installing
+      --list           List the steps and exit
+      --dir PATH       Where to clone the repo (default: ~/ghq/github.com/krzmknt/dotfiles)
+      --branch NAME    Branch to clone (default: main)
+  -v, --verbose        Print every command that is run
+  -h, --help           Show this help
 
-# ===========================
-# Run install scripts in order
+Environment:
+  DOTFILES_REPO_URL    Repository to clone (default: https://github.com/krzmknt/dotfiles.git)
+  NO_COLOR             Disable colored output
+EOF
+}
 
-INSTALL_DIR="$local_repository_path/install.d"
+# ------------------------------------------------------------------ arguments
 
-echo "Starting dotfiles installation..."
-echo ""
+parse_args() {
+  ASSUME_YES=0 DRY_RUN=0 ONLY_STEPS='' SKIP_STEPS='' WITH_SYSTEM=0
+  DO_UPDATE=0 LIST_ONLY=0 DIR_ARG='' DOTFILES_DEBUG="${DOTFILES_DEBUG:-}"
+  while (($# > 0)); do
+    case "$1" in
+      -y | --yes) ASSUME_YES=1 ;;
+      -n | --dry-run) DRY_RUN=1 ;;
+      --only | --skip | --dir | --branch)
+        if (($# < 2)) || [[ -z "$2" || "$2" == -* ]]; then
+          echo "install: $1 needs a value" >&2
+          return 2
+        fi
+        case "$1" in
+          --only) ONLY_STEPS="$2" ;;
+          --skip) SKIP_STEPS="$2" ;;
+          --dir) DIR_ARG="$2" ;;
+          --branch) DOTFILES_BRANCH="$2" ;;
+        esac
+        shift
+        ;;
+      --only=* | --skip=* | --dir=* | --branch=*)
+        local key="${1%%=*}" value="${1#*=}"
+        if [[ -z "$value" ]]; then
+          echo "install: $key needs a value" >&2
+          return 2
+        fi
+        case "$key" in
+          --only) ONLY_STEPS="$value" ;;
+          --skip) SKIP_STEPS="$value" ;;
+          --dir) DIR_ARG="$value" ;;
+          --branch) DOTFILES_BRANCH="$value" ;;
+        esac
+        ;;
+      --with-system) WITH_SYSTEM=1 ;;
+      --update) DO_UPDATE=1 ;;
+      --list) LIST_ONLY=1 ;;
+      -v | --verbose) DOTFILES_DEBUG=1 ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        echo "install: unknown option: $1" >&2
+        usage >&2
+        return 2
+        ;;
+    esac
+    shift
+  done
+  export ASSUME_YES DRY_RUN DOTFILES_DEBUG
+}
 
-for script in "$INSTALL_DIR"/*.sh; do
-  if [[ -f "$script" ]]; then
-    echo "========================================"
-    echo "Running: $(basename "$script")"
-    echo "========================================"
-    source "$script"
-    echo ""
+# ------------------------------------------------------------------ bootstrap
+# Runs before the repository exists, so it cannot use lib/common.sh.
+
+b_log() { printf '==> %s\n' "$*" >&2; }
+b_die() {
+  printf 'error: %s\n' "$*" >&2
+  exit 1
+}
+
+# macOS ships a /usr/bin/git stub that only offers to install the Command
+# Line Tools, so "command -v git" is not enough there.
+git_usable() {
+  if [[ "${DOTFILES_UNAME:-$(uname -s)}" == Darwin ]]; then
+    xcode-select -p >/dev/null 2>&1 && git --version >/dev/null 2>&1
+  else
+    command -v git >/dev/null 2>&1
   fi
-done
+}
 
-echo "========================================"
-echo "Installation complete!"
-echo "========================================"
-echo ""
-echo "Please restart your shell or run:"
-echo "  source ~/.zshrc"
-echo ""
+install_clt() {
+  b_log "Installing Xcode Command Line Tools (needed for git)..."
+  sudo -v || b_die "sudo is required to install the Command Line Tools"
+
+  # Ask softwareupdate for the CLT package directly: works headless.
+  local flag=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress label
+  sudo touch "$flag"
+  label="$(softwareupdate -l 2>/dev/null |
+    sed -n 's/^[[:space:]]*\* Label: \(Command Line Tools.*\)$/\1/p' |
+    sort -V | tail -n 1)"
+  if [[ -n "$label" ]]; then
+    sudo softwareupdate -i "$label" --verbose || true
+  fi
+  sudo rm -f "$flag"
+
+  if ! xcode-select -p >/dev/null 2>&1; then
+    # Fall back to the GUI installer and wait for the user to finish it.
+    xcode-select --install >/dev/null 2>&1 || true
+    b_log "Finish the Command Line Tools dialog; waiting up to 30 minutes..."
+    local waited=0
+    until xcode-select -p >/dev/null 2>&1; do
+      ((waited >= 1800)) && b_die "Command Line Tools were not installed"
+      sleep 10
+      waited=$((waited + 10))
+    done
+  fi
+}
+
+ensure_git() {
+  git_usable && return 0
+  case "${DOTFILES_UNAME:-$(uname -s)}" in
+    Darwin) install_clt ;;
+    Linux)
+      if command -v apt-get >/dev/null 2>&1; then
+        sudo apt-get update && sudo apt-get install -y git
+      elif command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y git
+      else
+        b_die "git is not installed and no supported package manager was found"
+      fi
+      ;;
+    *) b_die "unsupported OS: $(uname -s)" ;;
+  esac
+  git_usable || b_die "git is still not usable"
+}
+
+clone_or_update() {
+  local dir=$1
+  if [[ -d "$dir/.git" ]]; then
+    local origin
+    origin="$(git -C "$dir" remote get-url origin 2>/dev/null || true)"
+    case "$origin" in
+      *krzmknt/dotfiles* | "$DOTFILES_REPO_URL") ;;
+      *) b_log "warning: $dir has origin '$origin', not $DOTFILES_REPO_URL" ;;
+    esac
+    if [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
+      b_log "warning: $dir has local changes; not updating it"
+    elif ! git -C "$dir" pull --ff-only --quiet; then
+      b_log "warning: could not update $dir; continuing with the current checkout"
+    fi
+  elif [[ -e "$dir" ]]; then
+    b_die "$dir exists but is not a git repository; move it away or pass --dir"
+  else
+    b_log "Cloning $DOTFILES_REPO_URL into $dir..."
+    mkdir -p "$(dirname "$dir")" || b_die "cannot create $(dirname "$dir")"
+    local n
+    for n in 1 2 3; do
+      if git clone --quiet --branch "$DOTFILES_BRANCH" "$DOTFILES_REPO_URL" "$dir"; then
+        return 0
+      fi
+      rm -rf "$dir"
+      b_log "clone failed (attempt $n/3)"
+      sleep $((n * 2))
+    done
+    b_die "could not clone $DOTFILES_REPO_URL"
+  fi
+}
+
+bootstrap() {
+  local dir="${DIR_ARG:-$DEFAULT_DOTFILES_DIR}"
+  [[ "$(id -u)" == 0 && "$(uname -s)" == Darwin ]] && b_die "do not run as root"
+  command -v curl >/dev/null 2>&1 || b_die "curl is required"
+  ensure_git
+  clone_or_update "$dir"
+  [[ -x "$dir/install" ]] || b_die "$dir/install not found after clone"
+
+  # When piped (curl | bash), stdin is the exhausted pipe: hand the real
+  # installer the terminal so that prompts and sudo work.
+  if [[ ! -t 0 ]] && { : </dev/tty; } 2>/dev/null; then
+    exec bash "$dir/install" "$@" </dev/tty
+  fi
+  exec bash "$dir/install" "$@"
+}
+
+# ------------------------------------------------------------------ steps
+
+in_list() { # in_list WORD "LIST" (space or comma separated)
+  case " $(echo "$2" | tr ',' ' ') " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+step_name() { # install.d/30-link.sh -> link
+  local base
+  base="$(basename "$1" .sh)"
+  echo "${base#[0-9][0-9]-}"
+}
+
+all_steps() {
+  local f
+  for f in "$DOTFILES_DIR"/install.d/[0-9][0-9]-*.sh; do
+    [[ -f "$f" ]] && step_name "$f"
+  done
+}
+
+validate_step_names() {
+  local name all
+  all="$(all_steps | tr '\n' ' ')"
+  for name in $(echo "$ONLY_STEPS $SKIP_STEPS" | tr ',' ' '); do
+    in_list "$name" "$all" || die "unknown step: $name (steps: $all)"
+  done
+}
+
+step_selected() {
+  local name=$1
+  if [[ -n "$ONLY_STEPS" ]]; then
+    in_list "$name" "$ONLY_STEPS"
+    return
+  fi
+  in_list "$name" "$SKIP_STEPS" && return 1
+  if in_list "$name" "$OPTIN_STEPS" && [[ "$WITH_SYSTEM" != 1 ]]; then
+    return 1
+  fi
+  return 0
+}
+
+selected_steps() {
+  local name
+  for name in $(all_steps); do
+    step_selected "$name" && echo "$name"
+  done
+}
+
+# Each step runs in a subshell with errexit: a failing command ends that
+# step only, and its environment changes cannot leak into the next step.
+run_step() {
+  local name=$1 file
+  file="$(ls "$DOTFILES_DIR"/install.d/[0-9][0-9]-"$name".sh)"
+  (
+    set -euo pipefail
+    # shellcheck source=lib/common.sh
+    source "$DOTFILES_DIR/lib/common.sh"
+    setup_path
+    # shellcheck disable=SC1090
+    source "$file"
+  )
+}
+
+# ------------------------------------------------------------------ preflight
+
+# LOCK_DIR is only set once the lock is ours, so that the EXIT trap of a
+# refused run does not remove the lock of the run that holds it.
+acquire_lock() {
+  local lock="$DOTFILES_STATE_DIR/install.lock"
+  mkdir -p "$DOTFILES_STATE_DIR" || die "cannot create $DOTFILES_STATE_DIR"
+  if ! mkdir "$lock" 2>/dev/null; then
+    local pid
+    pid="$(cat "$lock/pid" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      die "another install is running (pid $pid); if not, remove $lock"
+    fi
+    log_warn "removing stale lock from pid ${pid:-unknown}"
+    rm -rf "$lock"
+    mkdir "$lock" 2>/dev/null || die "cannot create lock $lock"
+  fi
+  LOCK_DIR="$lock"
+  echo $$ >"$LOCK_DIR/pid"
+}
+
+cleanup() {
+  sudo_stop
+  [[ -n "${LOCK_DIR:-}" ]] && rm -rf "$LOCK_DIR"
+  return 0
+}
+
+on_signal() {
+  echo >&2
+  log_error "interrupted"
+  exit 130
+}
+
+preflight() {
+  detect_os
+  [[ "$OS" == unsupported ]] && die "unsupported OS ($(uname -s)); supported: macOS, Ubuntu/Debian, Fedora/RHEL, Amazon Linux 2023"
+  if [[ "$(id -u)" == 0 && "$OS" == macos ]]; then
+    die "do not run as root; run as your user (sudo is used where needed)"
+  fi
+
+  local need_network=0 name
+  for name in $(selected_steps); do
+    in_list "$name" "$NETWORK_STEPS" && need_network=1
+  done
+  if [[ "$need_network" == 1 && "$DRY_RUN" != 1 ]]; then
+    has curl || die "curl is required"
+    curl -fsSI --max-time 15 https://github.com >/dev/null 2>&1 ||
+      die "cannot reach https://github.com; check the network connection"
+  fi
+
+  local free_kb
+  free_kb="$(df -Pk "$HOME" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+  if [[ -n "$free_kb" ]] && ((free_kb < 20 * 1024 * 1024)); then
+    log_warn "less than 20 GB free in $HOME; package installation may fail"
+  fi
+
+  if [[ -d "$DOTFILES_DIR/.git" ]] && has git &&
+    [[ -n "$(git -C "$DOTFILES_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+    log_warn "$DOTFILES_DIR has uncommitted changes"
+  fi
+}
+
+update_repo() {
+  [[ "$DO_UPDATE" == 1 ]] || return 0
+  if [[ -n "$(git -C "$DOTFILES_DIR" status --porcelain --untracked-files=no)" ]]; then
+    die "--update: $DOTFILES_DIR has local changes; commit or stash them first"
+  fi
+  retry 3 git -C "$DOTFILES_DIR" pull --ff-only || die "--update: git pull failed"
+}
+
+# ------------------------------------------------------------------ main
+
+main() {
+  parse_args "$@" || exit 2
+
+  # Run from a clone, or piped / passed as a string (bootstrap)?
+  local self="$INSTALL_SELF"
+  if [[ -z "$self" || ! -f "$self" || ! -f "$(dirname "$self")/lib/common.sh" ]]; then
+    bootstrap "$@"
+  fi
+  DOTFILES_DIR="$(cd "$(dirname "$self")" && pwd)"
+  export DOTFILES_DIR
+
+  # shellcheck source=lib/common.sh
+  source "$DOTFILES_DIR/lib/common.sh"
+  validate_step_names
+
+  if [[ "$LIST_ONLY" == 1 ]]; then
+    local name mark
+    for name in $(all_steps); do
+      mark=''
+      in_list "$name" "$OPTIN_STEPS" && mark=' (opt-in)'
+      in_list "$name" "$REQUIRED_STEPS" && mark=' (required)'
+      echo "$name$mark"
+    done
+    exit 0
+  fi
+
+  preflight
+  export OS
+
+  local steps
+  steps="$(selected_steps | tr '\n' ' ')"
+  [[ -n "${steps// /}" ]] || die "no steps selected"
+
+  log_info "dotfiles: $DOTFILES_DIR"
+  log_info "OS: $OS ($(uname -m))"
+  log_info "steps: $steps"
+  [[ "$DRY_RUN" == 1 ]] && log_info "dry run: nothing will be changed"
+  if [[ "$DRY_RUN" != 1 ]] && ! confirm "Proceed?"; then
+    if ! has_tty; then
+      die "no terminal to confirm on; pass --yes"
+    fi
+    die "aborted"
+  fi
+
+  trap cleanup EXIT
+  trap on_signal INT TERM
+
+  if [[ "$DRY_RUN" != 1 ]]; then
+    acquire_lock
+    LOG_FILE="$DOTFILES_STATE_DIR/install-$(date +%Y%m%d-%H%M%S).log"
+    exec > >(tee -a "$LOG_FILE") 2>&1
+    log_info "log: $LOG_FILE"
+  fi
+
+  update_repo
+
+  BACKUP_DIR="$DOTFILES_STATE_DIR/backup/$(date +%Y%m%d-%H%M%S)"
+  export BACKUP_DIR DOTFILES_STATE_DIR
+
+  if in_list prerequisites "$steps" || in_list packages "$steps" || in_list system "$steps"; then
+    sudo_init
+  fi
+
+  local name rc start failed='' results=''
+  for name in $steps; do
+    echo >&2
+    log_info "[$name]"
+    start=$SECONDS
+    run_step "$name"
+    rc=$?
+    if ((rc == 0)); then
+      results="$results$(printf '  %-15s ok      %ss' "$name" $((SECONDS - start)))"$'\n'
+    else
+      results="$results$(printf '  %-15s FAILED  (exit %s)' "$name" "$rc")"$'\n'
+      failed="$failed $name"
+      if in_list "$name" "$REQUIRED_STEPS"; then
+        log_error "required step '$name' failed; stopping"
+        break
+      fi
+    fi
+  done
+
+  echo >&2
+  log_info "summary"
+  printf '%s' "$results" >&2
+  [[ -d "$BACKUP_DIR" ]] && log_warn "replaced files were backed up to $BACKUP_DIR"
+  if [[ -n "$failed" ]]; then
+    log_error "failed steps:$failed${LOG_FILE:+ (log: $LOG_FILE)}"
+    log_error "fix the problem and re-run: ./install --only $(echo "$failed" | sed 's/^ //; s/ /,/g')"
+    exit 1
+  fi
+  log_ok "done. Open a new terminal (or run: exec zsh -l) to load the shell config."
+}
+
+# Captured outside any function: inside one, BASH_SOURCE names the function's
+# origin even when the script itself came from a pipe or bash -c.
+INSTALL_SELF="${BASH_SOURCE[0]:-}"
+main "$@"

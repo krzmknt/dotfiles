@@ -1,17 +1,25 @@
-# Amazon Linux 2023 / Fedora packages
-# Core development tools
+# Fedora / RHEL / Amazon Linux 2023 packages, installed by ./install (step: packages)
+# Amazon Linux 2023 lacks some of these; they are reported and skipped.
+
 git
 curl
+wget
 stow
+zsh
 tmux
 neovim
 jq
+gh
 fzf
-wget
 tree
 gnupg2
+unzip
+zsh-autosuggestions
+zsh-syntax-highlighting
+colordiff
 
-# Build essentials for cargo
+# Build tools for cargo and mise
 gcc
+make
 pkg-config
 openssl-devel
