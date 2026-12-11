@@ -3,6 +3,7 @@
 # packages/Brewfile.local for machine-specific extras), apt/dnf lists on Linux.
 
 PACKAGES_DIR="$DOTFILES_DIR/packages"
+XCODE_APP="${XCODE_APP:-/Applications/Xcode.app}"
 
 # trust_taps FILE: Homebrew refuses formulae from third-party taps until they
 # are trusted; a tap line in a Brewfile is that decision, so record it.
@@ -28,11 +29,32 @@ brew_bundle() {
   retry 2 brew bundle --no-upgrade --file="$file"
 }
 
+# Once Xcode is installed (the Brewfile installs it from the App Store),
+# Homebrew refuses to do anything until its license is accepted, and Xcode
+# wants its first-launch components. Running ./install is taken as agreeing.
+xcode_ready() {
+  [[ -d "$XCODE_APP" ]] || return 0
+  local dev="$XCODE_APP/Contents/Developer"
+  if DEVELOPER_DIR="$dev" xcodebuild -license check >/dev/null 2>&1; then
+    return 0
+  fi
+  log_info "accepting the Xcode license (needed by Homebrew once Xcode is installed)"
+  run_cmd sudo env DEVELOPER_DIR="$dev" xcodebuild -license accept || {
+    log_error "could not accept the Xcode license; run: sudo xcodebuild -license accept"
+    return 1
+  }
+  run_cmd sudo env DEVELOPER_DIR="$dev" xcodebuild -runFirstLaunch ||
+    log_warn "xcodebuild -runFirstLaunch failed; open Xcode once to finish its setup"
+}
+
 install_macos_packages() {
   has brew || die "brew not found; run the prerequisites step first (./install --only prerequisites)"
   local failed=0 file
+  xcode_ready || return 1
   for file in "$PACKAGES_DIR/Brewfile" "$PACKAGES_DIR/Brewfile.local"; do
     brew_bundle "$file" || failed=1
+    # Xcode may have just been installed by this Brewfile.
+    xcode_ready || failed=1
   done
   if [[ "$failed" == 1 ]]; then
     log_error "some Homebrew packages failed; see the output above"

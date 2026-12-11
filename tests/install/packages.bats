@@ -33,3 +33,32 @@ teardown() { common_teardown; }
   [ "$status" -eq 0 ]
   [[ "$(calls)" != *"--tap"* ]]
 }
+
+@test "accepts the Xcode license when Homebrew would refuse to run" {
+  export XCODE_APP="$TEST_ROOT/Xcode.app"
+  mkdir -p "$XCODE_APP"
+  stub xcodebuild 1
+  stub sudo 0
+  run xcode_ready
+  [ "$status" -eq 0 ]
+  [[ "$(calls)" == *"sudo env DEVELOPER_DIR=$XCODE_APP/Contents/Developer xcodebuild -license accept"* ]]
+  [[ "$(calls)" == *"xcodebuild -runFirstLaunch"* ]]
+}
+
+@test "leaves an accepted Xcode license alone" {
+  export XCODE_APP="$TEST_ROOT/Xcode.app"
+  mkdir -p "$XCODE_APP"
+  stub xcodebuild 0
+  stub sudo 0
+  run xcode_ready
+  [ "$status" -eq 0 ]
+  [[ "$(calls)" != *sudo* ]]
+}
+
+@test "nothing to do without Xcode" {
+  export XCODE_APP="$TEST_ROOT/none.app"
+  stub sudo 0
+  run xcode_ready
+  [ "$status" -eq 0 ]
+  [ -z "$(calls)" ]
+}

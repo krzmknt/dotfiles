@@ -24,7 +24,9 @@ In an existing clone, run `./install` directly. Running it again is safe: it
 only changes what is not already in place.
 
 Before you start on macOS, sign in to the App Store if you want Xcode installed
-(it comes from the App Store through `mas` and is about 15 GB).
+(it comes from the App Store through `mas` and is about 15 GB). Running the
+installer accepts the Xcode license for you, because Homebrew refuses to work
+until it is accepted.
 
 ## Steps
 
