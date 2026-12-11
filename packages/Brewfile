@@ -47,16 +47,14 @@ brew "glances"
 brew "macmon"
 
 # ---------------------------------------------------------------- fonts (WezTerm)
-cask "font-jetbrains-mono-nerd-font"
+cask "font-maple-mono"
 cask "font-noto-sans-cjk-jp"
+cask "font-noto-serif-cjk-jp"
 
 # ---------------------------------------------------------------- apps
 cask "wezterm"
 cask "karabiner-elements"
 cask "raycast"
-cask "homerow"
-cask "hammerspoon"
-cask "bettertouchtool"
 cask "logi-options+"
 cask "tailscale-app"
 cask "git-credential-manager"
@@ -64,10 +62,6 @@ cask "appcleaner"
 cask "the-unarchiver"
 cask "crossover"
 cask "docker-desktop"
-cask "scrawl"
-cask "tickeys"
-cask "calibre"
-cask "blender"
 
 # ---------------------------------------------------------------- App Store
 # mas needs the App Store to be signed in first; Xcode is ~15 GB.
