@@ -63,7 +63,13 @@ cask "git-credential-manager"
 cask "appcleaner"
 cask "the-unarchiver"
 cask "crossover"
+cask "docker-desktop"
 cask "scrawl"
 cask "tickeys"
 cask "calibre"
 cask "blender"
+
+# ---------------------------------------------------------------- App Store
+# mas needs the App Store to be signed in first; Xcode is ~15 GB.
+brew "mas"
+mas "Xcode", id: 497799835
