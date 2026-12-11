@@ -28,11 +28,27 @@ link_commands() {
       linked=$((linked + 1))
     fi
   done
+  remove_stale_commands
   log_ok "commands: $linked linked, $skipped skipped"
   case ":$PATH:" in
     *":$BIN_DST:"*) ;;
     *) log_warn "$BIN_DST is not on PATH (the zsh config adds it)" ;;
   esac
+}
+
+# Links left behind by commands that were removed from bin/.
+remove_stale_commands() {
+  local dst target
+  for dst in "$BIN_DST"/*; do
+    [[ -L "$dst" && ! -e "$dst" ]] || continue
+    target="$(readlink "$dst")"
+    case "$target" in
+      "$BIN_SRC"/*)
+        log_info "removing link to a removed command: $(basename "$dst")"
+        run_cmd rm -f "$dst"
+        ;;
+    esac
+  done
 }
 
 step_main link_commands

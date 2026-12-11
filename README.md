@@ -114,8 +114,7 @@ with `mise upgrade`.
 
 ```bash
 brew install bats-core shellcheck
-bats tests/install                                               # installer
-PYTHONPATH=bin/lib python3 -m unittest discover -s tests/diag -t .  # diag
+bats tests/install
 ```
 
 The installer tests run against a temporary `$HOME` and never touch your real
@@ -134,5 +133,5 @@ config/macos/        stow packages for macOS only
 templates/claude/    default Claude Code settings
 system/macos/        opt-in services (LaunchAgents, pf)
 bin/                 commands linked into ~/.local/bin (see bin/README.md)
-tests/               installer tests (bats) and diag tests (unittest)
+tests/install/       installer tests (bats)
 ```

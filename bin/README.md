@@ -29,7 +29,6 @@ Ensure `~/.local/bin` is on your PATH.
 | --------------- | ------------------------------------- |
 | `awake`         | Keep the Mac running with the lid closed |
 | `config`        | Open dotfiles config and reload      |
-| `diag`          | Diagnose mac performance degradation |
 | `dvpn`          | Desktop VPN via CrossOver, viewed in Windows App |
 | `dotfiles-link` | Re-link bin/ commands to ~/.local/bin |
 
@@ -42,8 +41,3 @@ config karabiner # Open karabiner config
 config --help    # List the available configs
 ```
 
-```bash
-diag             # Run a full diagnosis and open the report
-diag --show      # Reopen the cached report without re-running
-diag --tty       # Print a summary to the terminal
-```

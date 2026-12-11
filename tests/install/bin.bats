@@ -44,3 +44,13 @@ teardown() { common_teardown; }
   [ "$status" -eq 0 ]
   [ "$(readlink "$HOME/.local/bin/dotfiles-link")" = "$REPO_ROOT/bin/dotfiles-link" ]
 }
+
+@test "removes links to commands that were removed from bin/" {
+  mkdir -p "$BIN_DST"
+  ln -s "$BIN_SRC/gone" "$BIN_DST/gone"
+  ln -s /elsewhere/other "$BIN_DST/other"
+  run link_commands
+  [ "$status" -eq 0 ]
+  [ ! -L "$BIN_DST/gone" ]
+  [ -L "$BIN_DST/other" ]
+}
