@@ -1,4 +1,0 @@
-{"ts":"2026-09-10T08:14:30.846Z","from":"Backlog","to":"Planned","actor":"ai"}
-{"ts":"2026-09-10T08:14:31.037Z","from":"Planned","to":"Ready","actor":"human"}
-{"ts":"2026-09-10T08:14:31.228Z","from":"Ready","to":"Active","actor":"ai"}
-{"ts":"2026-09-10T08:14:36.932Z","from":"Active","to":"Review","actor":"ai"}

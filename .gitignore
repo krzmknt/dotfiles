@@ -14,8 +14,5 @@ packages/Brewfile.local
 packages/Brewfile.local.lock.json
 packages/Brewfile.lock.json
 
-# Mica: task data is tracked, volatile runtime state is not
-.mica/.cost/
-.mica/.assignment-map.json
-.mica/.yjs/
-.mica/.worker-*
+# Mica task data stays on this machine
+.mica/
