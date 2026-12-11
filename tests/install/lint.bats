@@ -14,7 +14,8 @@ installer_scripts() {
 @test "shellcheck passes on the installer" {
   require_cmd_or_skip shellcheck
   # shellcheck disable=SC2046
-  run shellcheck -x -P "$REPO_ROOT" $(installer_scripts)
+  # warnings and errors only: info-level hints differ between shellcheck versions
+  run shellcheck -S warning -x -P "$REPO_ROOT" $(installer_scripts)
   echo "$output"
   [ "$status" -eq 0 ]
 }

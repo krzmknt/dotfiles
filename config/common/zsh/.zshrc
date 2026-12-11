@@ -198,7 +198,8 @@ setopt HIST_IGNORE_SPACE
 # ===========================
 # Completion
 # ---------------------------
-autoload -Uz compinit && compinit
+# -i: skip insecure (group-writable) completion dirs instead of prompting
+autoload -Uz compinit && compinit -i
 zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
 
