@@ -54,14 +54,13 @@ cask "font-noto-serif-cjk-jp"
 # ---------------------------------------------------------------- apps
 cask "wezterm"
 cask "karabiner-elements"
-cask "raycast"
 cask "logi-options+"
 cask "tailscale-app"
 cask "git-credential-manager"
-cask "appcleaner"
-cask "the-unarchiver"
 cask "crossover"
 cask "docker-desktop"
+cask "windows-app"
+cask "typeless"
 
 # ---------------------------------------------------------------- App Store
 # mas needs the App Store to be signed in first; Xcode is ~15 GB.
