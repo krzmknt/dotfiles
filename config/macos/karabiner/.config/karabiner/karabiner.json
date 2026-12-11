@@ -5,6 +5,20 @@
             "complex_modifications": {
                 "rules": [
                     {
+                        "description": "J+K simultaneously to Escape",
+                        "manipulators": [
+                            {
+                                "from": {
+                                    "modifiers": { "optional": ["caps_lock"] },
+                                    "simultaneous": [{ "key_code": "j" }, { "key_code": "k" }],
+                                    "simultaneous_options": { "key_down_order": "insensitive" }
+                                },
+                                "to": [{ "key_code": "escape" }],
+                                "type": "basic"
+                            }
+                        ]
+                    },
+                    {
                         "description": "Disable Cmd+W in WezTerm",
                         "manipulators": [
                             {
@@ -39,13 +53,13 @@
                                         "optional": ["caps_lock"]
                                     }
                                 },
-                                "to": [{ "shell_command": "/usr/bin/osascript -e 'tell application \"WezTerm\" to activate'" }],
+                                "to": [{ "shell_command": "/usr/bin/open -a WezTerm" }],
                                 "type": "basic"
                             }
                         ]
                     },
                     {
-                        "description": "Ctrl+I to activate Google Chrome",
+                        "description": "Ctrl+I to activate Safari",
                         "manipulators": [
                             {
                                 "from": {
@@ -55,7 +69,7 @@
                                         "optional": ["caps_lock"]
                                     }
                                 },
-                                "to": [{ "shell_command": "/usr/bin/osascript -e 'tell application \"Google Chrome\" to activate'" }],
+                                "to": [{ "shell_command": "/usr/bin/open -a Safari" }],
                                 "type": "basic"
                             }
                         ]

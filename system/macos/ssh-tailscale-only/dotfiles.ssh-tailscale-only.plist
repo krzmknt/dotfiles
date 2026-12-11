@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Loads the SSH restriction into pf at boot. The main ruleset's
+     anchor "com.apple/*" evaluates every child anchor of com.apple. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dotfiles.ssh-tailscale-only</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/sbin/pfctl -s rules 2>/dev/null | /usr/bin/grep -q 'anchor "com.apple/\*"' || /sbin/pfctl -q -f /etc/pf.conf; /sbin/pfctl -q -a com.apple/250.dotfiles.ssh-tailscale-only -f /etc/pf.anchors/dotfiles.ssh-tailscale-only &amp;&amp; /sbin/pfctl -q -E</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/var/log/dotfiles.ssh-tailscale-only.log</string>
+  <key>StandardErrorPath</key>
+  <string>/var/log/dotfiles.ssh-tailscale-only.log</string>
+</dict>
+</plist>

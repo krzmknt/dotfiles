@@ -4,6 +4,10 @@
 export LANG=en_US.UTF-8
 export EDITOR=nvim
 
+# tmux sockets live outside /tmp, where a deleted socket orphans the server
+export TMUX_TMPDIR="$HOME/.local/state/tmux"
+[[ -d $TMUX_TMPDIR ]] || mkdir -p -m 700 "$TMUX_TMPDIR"
+
 # PATH
 export PATH="/opt/homebrew/bin:$PATH"
 export PATH="$HOME/ghq/github.com/krzmknt/dotfiles/bin:$PATH"
@@ -139,6 +143,10 @@ fi
 # ===========================
 # ghq + fzf
 # ---------------------------
+# macOS text-field keys for the fzf query (fzf maps ctrl-k to "up" and
+# ctrl-d to "delete or quit" by default)
+FZF_MACOS_EDIT_KEYS='ctrl-a:beginning-of-line,ctrl-e:end-of-line,ctrl-b:backward-char,ctrl-f:forward-char,ctrl-h:backward-delete-char,ctrl-d:delete-char,ctrl-k:kill-line,ctrl-p:up,ctrl-n:down'
+
 ghq_fzf_repo() {
   local root=$(ghq root)
   local selected_repository=$(ghq list -p \
@@ -147,6 +155,7 @@ ghq_fzf_repo() {
     | sed "s|^[0-9]* $root/||" \
     | fzf \
     --prompt="repositories > " \
+    --bind="$FZF_MACOS_EDIT_KEYS" \
     --preview="eza -la --icons --git $root/{}" \
     --preview-window=right:50%)
   if [[ -n "$selected_repository" ]]; then
@@ -157,24 +166,6 @@ ghq_fzf_repo() {
 }
 zle -N ghq_fzf_repo
 bindkey '^g' ghq_fzf_repo
-
-# ===========================
-# workspace + fzf
-# ---------------------------
-workspace_fzf_repo() {
-  local selected_repository=$(workspace list | sort --reverse | fzf \
-    --prompt="workspaces > " \
-    --preview="eza -la --icons --git {}" \
-    --preview-window=right:50%)
-  if [[ -n "$selected_repository" ]]; then
-    cd "$selected_repository"
-    echo "$selected_repository"
-    zle reset-prompt
-  fi
-}
-zle -N workspace_fzf_repo
-bindkey '^w' workspace_fzf_repo
-
 
 # ===========================
 # History
@@ -244,7 +235,7 @@ awsps() {
   export AWS_PROFILE="$prof"
   echo "AWS_PROFILE=$AWS_PROFILE"
 }
-bindkey -s '^T' 'awsps
+bindkey -s '\ew' 'awsps
 '
 # <<< aws-profile-selector end <<<
 

@@ -35,6 +35,12 @@ end)
 -- general
 -----------------------------
 config.automatically_reload_config = true
+
+-- Open straight into tmux: attach to the running server, or start one, which
+-- restores the last tmux-continuum save. An interactive login zsh, so .zshrc's
+-- TMUX_TMPDIR points tmux at the same socket as a shell would. If tmux cannot
+-- start, fall back to a plain shell instead of closing the window.
+config.default_prog = { "/bin/zsh", "-lic", "tmux attach-session || tmux new-session || exec zsh -l" }
 config.default_cursor_style = "SteadyBar"
 
 -----------------------------
@@ -75,6 +81,16 @@ for key, dir in pairs({ h = "\x08", l = ">" }) do
 		key = key,
 		mods = "CTRL|SHIFT",
 		action = act.SendString("\x11" .. dir),
+	})
+end
+
+-- CTRL+SHIFT+T/W: new / kill tmux session, the session versions of Ctrl+T / Ctrl+W
+-- (sends C-q, then T or X). Replaces WezTerm's own new-tab / close-tab on these keys.
+for key, tmux_key in pairs({ t = "T", w = "X" }) do
+	table.insert(config.keys, {
+		key = key,
+		mods = "CTRL|SHIFT",
+		action = act.SendString("\x11" .. tmux_key),
 	})
 end
 
