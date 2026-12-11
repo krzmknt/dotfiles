@@ -4,9 +4,20 @@
 
 PACKAGES_DIR="$DOTFILES_DIR/packages"
 
+# trust_taps FILE: Homebrew refuses formulae from third-party taps until they
+# are trusted; a tap line in a Brewfile is that decision, so record it.
+trust_taps() {
+  local file=$1 tap
+  brew trust --help >/dev/null 2>&1 || return 0 # older Homebrew: nothing to trust
+  for tap in $(sed -n 's/^[[:space:]]*tap[[:space:]]*"\([^"]*\)".*/\1/p' "$file"); do
+    run_cmd brew trust --tap "$tap" >/dev/null || log_warn "could not trust tap $tap"
+  done
+}
+
 brew_bundle() {
   local file=$1
   [[ -f "$file" ]] || return 0
+  trust_taps "$file"
   if brew bundle check --no-upgrade --file="$file" >/dev/null 2>&1; then
     log_ok "$(basename "$file"): everything is installed"
     return 0
