@@ -25,7 +25,7 @@ mise_step() {
   fi
 
   if [[ ! -f "$MISE_CONFIG" ]]; then
-    die "$MISE_CONFIG not found; run_cmd the link step first"
+    die "$MISE_CONFIG not found; run the link step first (./install --only link)"
   fi
   run_cmd mise trust --yes "$MISE_CONFIG"
   log_info "mise install (this can take a while on a new machine)"

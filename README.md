@@ -33,6 +33,7 @@ Before you start on macOS, sign in to the App Store if you want Xcode installed
 | `prerequisites` | Homebrew and Rosetta 2 (macOS), package index refresh (Linux). The run stops if this step fails. |
 | `packages`      | `packages/Brewfile` (+ `Brewfile.local`), `apt-packages.txt` or `dnf-packages.txt`               |
 | `link`          | Links `config/common/*` (and `config/macos/*` on macOS) into `$HOME` with GNU Stow               |
+| `services`      | Starts yabai and skhd as login services (macOS); running ones are left alone                     |
 | `mise`          | Language runtimes from `~/.config/mise/config.toml`                                              |
 | `tools`         | cargo crates (Linux only), global npm packages, Claude Code                                      |
 | `bin`           | Links the commands in `bin/` into `~/.local/bin`                                                 |
@@ -48,6 +49,40 @@ Before you start on macOS, sign in to the App Store if you want Xcode installed
 ./install --update               # git pull --ff-only, then run
 ./install --help                 # all options and environment variables
 ```
+
+## After the first run
+
+Some things macOS only allows by hand:
+
+- Privacy & Security > Accessibility: yabai, skhd, Karabiner-Elements,
+  Logi Options+, Typeless. Karabiner also asks for Input Monitoring and to
+  allow its driver extension.
+- Sign in to Tailscale and start Docker Desktop once.
+- `gh auth login`, AWS credentials and SSH keys are not part of this repo.
+
+## Updating
+
+Config files are symlinks into this repository, so `git pull` alone updates
+them. Running apps pick the change up as follows:
+
+| Config                   | After `git pull`                 |
+| ------------------------ | -------------------------------- |
+| zsh                      | open a new shell (`exec zsh -l`) |
+| WezTerm, Karabiner, skhd | reloaded automatically           |
+| tmux                     | `tmux source ~/.tmux.conf`       |
+| yabai                    | `yabai --restart-service`        |
+| Neovim                   | restart Neovim                   |
+
+New packages, new runtimes, new commands in `bin/` or a new config package need
+the installer:
+
+```bash
+~/ghq/github.com/krzmknt/dotfiles/install --update   # pull, then install what is missing
+```
+
+The installer is idempotent: it skips what is already in place, so running it
+again is always safe. Runtimes set to `latest` are installed once; upgrade them
+with `mise upgrade`.
 
 ## When something fails
 

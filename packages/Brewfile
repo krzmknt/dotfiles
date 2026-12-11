@@ -1,6 +1,9 @@
 # macOS packages, installed by ./install (step: packages).
 # Machine-specific extras go in packages/Brewfile.local (not tracked).
 
+# ---------------------------------------------------------------- taps
+tap "koekeishiya/formulae"
+
 # ---------------------------------------------------------------- core CLI
 brew "git"
 brew "curl"
@@ -27,6 +30,11 @@ brew "zsh-syntax-highlighting"
 # ---------------------------------------------------------------- development
 brew "awscli"
 brew "stylua"
+
+# ---------------------------------------------------------------- window management
+# Started as login services by the services step.
+brew "koekeishiya/formulae/yabai"
+brew "koekeishiya/formulae/skhd"
 
 # ---------------------------------------------------------------- fonts (WezTerm)
 cask "font-maple-mono"

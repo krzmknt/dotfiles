@@ -45,6 +45,7 @@ Steps (run in this order; see --list):
   prerequisites  Homebrew, Rosetta 2 / package index (stops the run on failure)
   packages       Brewfile or the apt / dnf package list
   link           Link config/ into $HOME with GNU Stow (backs up what is in the way)
+  services       Start yabai and skhd as login services (macOS)
   mise           Language runtimes from ~/.config/mise/config.toml
   tools          cargo crates (Linux), global npm packages, Claude Code
   bin            Link bin/ commands into ~/.local/bin
@@ -70,6 +71,7 @@ step_description() {
     prerequisites) echo "Homebrew and Rosetta 2 (macOS), package index refresh (Linux)" ;;
     packages) echo "Brewfile (macOS) or the apt / dnf package list" ;;
     link) echo "link config/ into \$HOME with GNU Stow" ;;
+    services) echo "start yabai and skhd as login services (macOS)" ;;
     mise) echo "language runtimes from ~/.config/mise/config.toml" ;;
     tools) echo "cargo crates (Linux), global npm packages, Claude Code" ;;
     bin) echo "link bin/ commands into ~/.local/bin" ;;

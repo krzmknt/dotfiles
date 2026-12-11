@@ -18,7 +18,7 @@ brew_bundle() {
 }
 
 install_macos_packages() {
-  has brew || die "brew not found; run_cmd the prerequisites step first"
+  has brew || die "brew not found; run the prerequisites step first (./install --only prerequisites)"
   local failed=0 file
   for file in "$PACKAGES_DIR/Brewfile" "$PACKAGES_DIR/Brewfile.local"; do
     brew_bundle "$file" || failed=1

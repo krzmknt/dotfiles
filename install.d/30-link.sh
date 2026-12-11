@@ -147,7 +147,7 @@ remove_dangling() {
 }
 
 link() {
-  has stow || die "GNU Stow is not installed; run_cmd the packages step first"
+  has stow || die "GNU Stow is not installed; run the packages step first (./install --only packages)"
   local d failed=''
   for d in $REAL_DIRS; do
     if [[ -L "$LINK_TARGET/$d" ]]; then
