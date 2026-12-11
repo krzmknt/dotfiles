@@ -68,7 +68,8 @@ _short_path() {
 # Simple prompt with yellow arrow (matching fish)
 # Using 256-color yellow (178) which is close to #e2b86b
 # Nerd Font chevron right (U+F054)
-PROMPT=$'%F{178}$(_short_path) \uf054 %f'
+# Prefixed with the short host name in gray, to tell machines apart over ssh
+PROMPT=$'%F{245}%m%f %F{178}$(_short_path) \uf054 %f'
 
 # Right prompt with AWS_PROFILE (matching fish)
 RPROMPT='%F{178}${AWS_PROFILE:+[$AWS_PROFILE]}%f'
