@@ -159,6 +159,13 @@ config.hide_mouse_cursor_when_typing = true
 -- font
 -----------------------------
 config.font_size = 12
+-- Homebrew installs Maple Mono as a variable font (MapleMono[wght].ttf).
+-- WezTerm reads it fine when it scans the files itself, but the macOS font
+-- lookup may not offer it as "Maple Mono" Regular, so scan the font
+-- folders directly; the system lookup still covers everything else.
+if wezterm.target_triple:find("darwin") then
+	config.font_dirs = { wezterm.home_dir .. "/Library/Fonts", "/Library/Fonts" }
+end
 config.font = wezterm.font_with_fallback({
 	"Maple Mono",
 	"Noto Sans CJK JP", -- FallBack fonts
