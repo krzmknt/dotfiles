@@ -146,6 +146,22 @@ touch \"\$HOME/after\""
   [ -f "$HOME/system" ]
 }
 
+@test "--with runs opt-in steps and rejects others" {
+  fake_repo "$TEST_ROOT/repo" \
+    "10-a=touch \"\$HOME/a\"" \
+    "90-chokepoint=touch \"\$HOME/chokepoint\""
+  run "$TEST_ROOT/repo/install" --yes
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/chokepoint" ]
+  stub curl 0
+  run "$TEST_ROOT/repo/install" --yes --with chokepoint
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/a" ] && [ -f "$HOME/chokepoint" ]
+  run "$TEST_ROOT/repo/install" --yes --with a
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not an opt-in step"* ]]
+}
+
 @test "a second concurrent run is refused; a stale lock is cleared" {
   fake_repo "$TEST_ROOT/repo" "10-a=touch \"\$HOME/a\""
   mkdir -p "$DOTFILES_STATE_DIR/install.lock"

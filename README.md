@@ -39,16 +39,38 @@ Before you start on macOS, sign in to the App Store if you want Xcode installed
 | `bin`           | Links the commands in `bin/` into `~/.local/bin`                                                 |
 | `claude`        | Adds the defaults in `templates/claude/settings.json` to `~/.claude/settings.json`               |
 | `system`        | Opt-in. Services in `system/macos/*` (tmux socket watcher, Tailscale-only SSH)                   |
+| `chokepoint`    | Opt-in. Machine monitoring ([chokepoint](#chokepoint-monitoring), private repo): hub and/or agent |
 
 ```bash
 ./install --list                 # list the steps
 ./install --dry-run              # show what would change, change nothing
 ./install --only link,bin        # run some steps
 ./install --skip mise,tools      # run all but some steps
-./install --with-system          # include the opt-in system step
+./install --with system          # include an opt-in step (system, chokepoint)
 ./install --update               # git pull --ff-only, then run
 ./install --help                 # all options and environment variables
 ```
+
+## chokepoint (monitoring)
+
+[chokepoint](https://github.com/krzmknt/chokepoint) is a private repository, so
+log in to GitHub first. Then describe this machine's role in
+`~/.config/chokepoint/install.env` (not tracked, `chmod 600`) and run the step:
+
+```bash
+gh auth login
+./install --with chokepoint          # or --only chokepoint on a machine that is already set up
+```
+
+| `CHOKEPOINT_ROLE` | What runs here                                                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hub`             | The hub (Docker: Prometheus, Loki, Grafana) and an agent that sends to it. Set `CHOKEPOINT_HUB_BACKUP` to a file from `hub/backup.sh` to bring over an old hub's data |
+| `agent`           | An agent that sends to `CHOKEPOINT_HUB_URL`, with `CHOKEPOINT_PASSWORD` and `CHOKEPOINT_GRAFANA_TOKEN` from the hub's `hub/.env`                                    |
+
+Without the file, the step prints a template. On a machine that already has
+the agent it re-applies the previous settings. The hub machine should stay
+awake (`awake on`), log in automatically, start Docker Desktop at login and be
+on Tailscale; agents reach it at `http://<its Tailscale name>:9000`.
 
 ## After the first run
 
