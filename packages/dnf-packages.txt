@@ -3,7 +3,6 @@
 
 git
 curl
-wget
 stow
 zsh
 tmux
@@ -11,8 +10,6 @@ neovim
 jq
 gh
 fzf
-tree
-gnupg2
 unzip
 zsh-autosuggestions
 zsh-syntax-highlighting

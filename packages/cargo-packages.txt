@@ -3,7 +3,5 @@
 
 bat
 eza
-fd-find:fd
 ripgrep:rg
 git-delta:delta
-tree-sitter-cli:tree-sitter

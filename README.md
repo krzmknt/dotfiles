@@ -59,7 +59,7 @@ clone 済みなら `./install` を直接実行する。何度実行しても同�
 ## テスト
 
 ```bash
-brew install bats-core shellcheck   # Brewfile に含まれている
+brew install bats-core shellcheck
 bats tests/install
 ```
 

@@ -2,7 +2,6 @@
 
 git
 curl
-wget
 stow
 zsh
 tmux
@@ -10,13 +9,10 @@ neovim
 jq
 gh
 fzf
-tree
-gnupg
 unzip
 zsh-autosuggestions
 zsh-syntax-highlighting
 colordiff
-direnv
 
 # Build tools for cargo and mise
 build-essential
