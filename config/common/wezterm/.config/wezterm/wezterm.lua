@@ -36,11 +36,9 @@ end)
 -----------------------------
 config.automatically_reload_config = true
 
--- Open straight into tmux: attach to the running server, or start one, which
--- restores the last tmux-continuum save. An interactive login zsh, so .zshrc's
--- TMUX_TMPDIR points tmux at the same socket as a shell would. If tmux cannot
--- start, fall back to a plain shell instead of closing the window.
-config.default_prog = { "/bin/zsh", "-lic", "tmux attach-session || tmux new-session || exec zsh -l" }
+-- Open a plain login zsh, not tmux: most windows are for ssh, where a local
+-- tmux only gets in the way. Run `tm` (from .zshrc) to attach to tmux.
+config.default_prog = { "/bin/zsh", "-l" }
 config.default_cursor_style = "SteadyBar"
 
 -----------------------------
